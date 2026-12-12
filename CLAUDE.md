@@ -1,7 +1,16 @@
 # V-Cams — Claude Context
 
 ## What this project is
-A Minecraft Bedrock Edition add-on. (Describe the gameplay in 2–3 sentences; the owner's decisions go below with dates.)
+V-Cams — a Minecraft Bedrock Edition add-on with security cameras: place a camera (V-Cam / «V-камера»), then look
+through it from a monitor block (V-Monitor / «V-монитор») or a portable tablet (V-Tablet / «V-планшет»). Looking
+through a camera switches the player's own view (`player.camera.setCamera`); a live picture on the monitor's screen is
+impossible in Bedrock (stage 0, `docs/DESIGN.md`).
+
+Owner decisions:
+- 2026-12-12: name **V-Cams**, namespace `vcams`, items «V-камера» (V-Cam), «V-монитор» (V-Monitor), «V-планшет»
+  (V-Tablet); repo `kvadrage/minecraft-security-cams` (the GitHub repo is NOT created yet — needs the owner's yes).
+- 2026-12-12: stage 0 done; `docs/DESIGN.md` lists options and seven open questions. **No feature code before the
+  owner's decisions.**
 
 ## Owner and conventions (from Prank Chest — keep them)
 - **Messages to the owner are in Russian** — every message, including short progress notes during long runs.
@@ -27,7 +36,8 @@ A Minecraft Bedrock Edition add-on. (Describe the gameplay in 2–3 sentences; t
 - Other agents (Codex …): `AGENTS.md` + `docs/agents/PROTOCOL.md`.
 
 ## Current version
-**v0.1.0** — scaffold (2026-12-12, `bedrock-addon-pipeline` skill). Nothing released yet.
+**v0.1.0** — scaffold (2026-12-12, `bedrock-addon-pipeline` skill) + stage-0 spike; no add-on features yet.
+Nothing released. The pack icon is a placeholder (pixel-art camera).
 
 ## Tech stack
 - `@minecraft/server` **2.1.0** + `@minecraft/server-ui` **2.0.0** (stable), `min_engine_version` 1.21.100.
@@ -58,8 +68,12 @@ tools/build-mcaddon.sh     ← dist/VCams-v<version>.mcaddon; refuses on version
                              under a released version (tag vX.Y.Z or vX.Y.Z-*), without pack icons
 tools/playtest/            ← LAN BDS for phones/tablets (NetherNet, port 19132)
 tools/client-emu/          ← the retail game in the Android emulator (shared AVD via CLIENT_EMU_LOCAL), scene.sh
+                             (SCENE_BP_DIR=<dir> runs another BP, e.g. a spike build — the only change vs the template)
+spikes/stage0/             ← throwaway stage-0 spike (README): spike.js (camera view / input / HUD probes), run.sh +
+                             spike_bots*.mjs (BDS + bots, cheats off), scene.sh (the same in the emulator scene)
 store/curseforge/          ← store page kit (description EN then RU, summary, changelog, upload checklist)
-docs/                      ← design docs, release notes vX.Y.Z-RN.md, the beta tester checklist (Russian)
+docs/                      ← DESIGN.md (stage 0 + options, Russian), stage0/ (reviewed emulator frames), release notes
+                             vX.Y.Z-RN.md, the beta tester checklist (Russian)
 QUESTIONS.md               ← the in-game checklist (only what needs a screen) + open questions
 ```
 
@@ -107,7 +121,34 @@ the E2E build only.
   Changing env (cheats, permission) recreates the container — its log starts over.
 
 ## Verified facts — this add-on (do not re-litigate)
-- (Add each engine fact once it is verified on BDS: version, test name, date.)
+Stage 0, 2026-12-12 (`spikes/stage0/`, details and frames in `docs/DESIGN.md` F1–F15). "Retail" = the real game
+1.26.70.3 on Android (emulator, touch) against BDS 1.26.70.3; "bots" = bedrock-protocol on BDS 1.26.66.1, cheats off,
+players Members.
+- Script API 2.1.0 stable has the whole view: `Camera.setCamera/clear/fade`, `PlayerInputPermissions` (11
+  categories), `playerButtonInput` (Jump/Sneak, Pressed/Released), `onScreenDisplay.hideAllExcept/
+  resetHudElementsVisibility/isForcedHidden` (incl. `HudElement.TouchControls`), `player.inputInfo`. No API for a
+  second view / render-to-texture / map pixels in any typings (2.1.0…2.14.0-beta) → no live picture on a monitor.
+- `setCamera` from a script works for a Member with cheats off; cameras are per player (two players on two cameras at
+  once, each client gets only its own `camera_instruction`). (bots)
+- **Retail:** with Movement + Jump + Sneak locked, the touch jump button still fires `playerButtonInput` Jump Pressed
+  (Released 3 ticks later), sneak fires Pressed + Released in one tick; the exit works within 1 tick; the joystick
+  doesn't move the player; dragging doesn't rotate a free camera. Hiding `TouchControls` too removes the jump/sneak
+  buttons → no way out on touch → always keep TouchControls.
+- **Retail:** the camera view, the input locks and the hidden HUD survive death + respawn → clear them on death.
+  After a server restart + rejoin the locks/HUD were back to normal (bots); a rejoin within one server run is
+  unverified → reset camera/locks/HUD on every spawn anyway.
+- Chunks: on `setCamera` the server re-centres the chunk publisher on the camera (`network_chunk_publisher_update`
+  with the camera's coordinates) and sends the chunks around it that are loaded — it loads none for a camera.
+  Retail with render distance 7: a camera up to ~80 blocks from the player shows the world, 96+ only sky. Scripts see
+  blocks only in the simulation area (~4 chunks: `getBlock` → undefined at 76 blocks while the client still draws it).
+- **A ticking area (radius 2 chunks) at the camera makes any distance work** (256 and 600 blocks, mobs and armor
+  stands drawn, the area ticks); fresh chunks appear in ~2–3 s. `tickingarea` via a script's `runCommand` works with
+  cheats off. At most 10 ticking areas per world (shared; the E2E stand uses one: `e2e_area`). Mojang's docs call a
+  camera in an unloaded area "not a supported scenario" (MCPE-173523 Won't Fix) → re-check after game updates.
+- The player sees their own body from a camera (third-person look).
+- Bot input flags (`*_raw` in `player_auth_input`) do NOT trigger `playerButtonInput` on BDS 1.26.66.1 (bedrock-protocol
+  3.61.0) — test button input on the real client. bedrock-protocol's `update_client_input_locks` flag names are stale;
+  the bits are `1 << InputPermissionCategory` (Movement 4, Sneak 32, Jump 64).
 
 ## Testing
 - `npm test` (unit), `npm run typecheck` (tsc against the pinned typings), `tools/build-mcaddon.sh`.

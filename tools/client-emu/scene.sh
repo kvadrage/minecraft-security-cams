@@ -6,6 +6,8 @@
 # BDS must be exactly the client's version, cached in tools/playtest/.data-<version> (BDS_VERSION=<v>
 # tools/playtest/start.sh downloads it) or CLIENT_BDS_CACHE=<another checkout>/tools/playtest/.data-<version>.
 # Port 19155 TCP+UDP like Prank Chest's scene, so the game's saved server entry works for every project.
+# SCENE_BP_DIR=<dir>: use another behavior pack (a spike build: src/behavior_pack + extra scripts) instead of
+# src/behavior_pack; it must still log "[VCams] vX loaded" (spikes/stage0/scene.sh).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 here="$root/tools/client-emu"
@@ -79,7 +81,7 @@ done
 # The LAN compose bind mount can leave an empty pack directory in the vanilla cache.
 rmdir "$scene_dir/resource_packs/vcams_rp" 2>/dev/null || true
 mkdir -p "$scene_dir/development_behavior_packs" "$scene_dir/worlds/render"
-cp -R "$root/src/behavior_pack" "$scene_dir/development_behavior_packs/vcams_bp"
+cp -R "${SCENE_BP_DIR:-$root/src/behavior_pack}" "$scene_dir/development_behavior_packs/vcams_bp"
 [[ ! -e "$scene_dir/resource_packs/vcams_rp" ]]
 cp -R "$root/src/resource_pack" "$scene_dir/resource_packs/vcams_rp"
 python3 - "$scene_dir" <<'PY'
