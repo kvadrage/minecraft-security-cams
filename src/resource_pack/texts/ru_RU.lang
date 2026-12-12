@@ -1,0 +1,10 @@
+## V-Cams — русский. Те же ключи и столько же %s, что в en_US.lang; только «пиксельные» символы.
+vcams.status.title=V-Cams
+vcams.status.version=Версия: %s
+vcams.status.uptime=Работает: %s
+vcams.status.ok=OK
+vcams.cmd.no_access=Это могут только операторы.
+vcams.form.close_chat=Закрой чат, чтобы увидеть страницу.
+vcams.unit.s=с
+vcams.unit.min=мин
+vcams.unit.h=ч

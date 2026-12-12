@@ -1,0 +1,12 @@
+## V-Cams — English. Rules (tests/unit/lang.test.mjs): every key in every language, the same %s count,
+## no value starts/ends with a space, only pixel-font glyphs ("∙ " bullets, "»" arrows), item/block names:
+## the key IS the English name (e.g. "Security Camera=Security Camera"), no spaces or "=" in a key.
+vcams.status.title=V-Cams
+vcams.status.version=Version: %s
+vcams.status.uptime=Running for: %s
+vcams.status.ok=OK
+vcams.cmd.no_access=Only operators can do this.
+vcams.form.close_chat=Close the chat to see the page.
+vcams.unit.s=s
+vcams.unit.min=min
+vcams.unit.h=h
