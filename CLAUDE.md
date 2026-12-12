@@ -16,6 +16,9 @@ Owner decisions:
      viewer takes damage; 5. survival recipes for all three items — show them to the owner before implementing;
      6. custom block models for the camera and the monitor via spike 0b (the pack icon stays a placeholder for now);
      7. stay on Script API 2.1.0 (game 1.21.100+), ticking areas via a script command.
+- 2026-12-12: the block looks (docs/stage0/05-blocks.jpg) and the recipes (DESIGN.md «Рецепты»: V-Cam ` I /IGI/ R `,
+  V-Monitor `III/IGI/ R `, V-Tablet `CGC/CRC/CCC`; I iron ingot, G glass pane, R redstone, C copper ingot) approved
+  («Да, утверждаю»). Joystick left/right camera switching is added on top of sneak = next.
 
 ## Owner and conventions (from Prank Chest — keep them)
 - **Messages to the owner are in Russian** — every message, including short progress notes during long runs.
