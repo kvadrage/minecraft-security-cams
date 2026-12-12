@@ -346,6 +346,25 @@ test("blocks: a player places the camera on a wall, a floor and a ceiling, and t
     }
 });
 
+test("blocks: pistons don't move a camera or a monitor (minecraft:movable immovable)", async () => {
+    // piston facing_direction 4 pushes toward +x (playbook §3); a redstone block behind powers it
+    const cases = [[CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }, 6], [MONITOR, { "minecraft:cardinal_direction": "north" }, 10]];
+    try {
+        for (const [id, st, z] of cases) {
+            dim.getBlock({ x: 71, y: Y, z }).setPermutation(BlockPermutation.resolve(id, st));
+            cmd(`setblock 70 ${Y} ${z} piston ["facing_direction"=4]`);
+            cmd(`setblock 69 ${Y} ${z} redstone_block`);
+        }
+        await sleep(20);
+        for (const [id, , z] of cases) {
+            const here = dim.getBlock({ x: 71, y: Y, z })?.typeId, next = dim.getBlock({ x: 72, y: Y, z })?.typeId;
+            check(`${id}: a powered piston leaves it in place`, here === id && next === "minecraft:air", { here, next });
+        }
+    } finally {
+        cmd("fill 69 -60 6 73 -60 10 air");
+    }
+});
+
 async function runAll(filter) {
     results.length = 0;
     NOCHEATS = !!filter?.startsWith("#nocheats");

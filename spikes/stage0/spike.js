@@ -87,7 +87,7 @@ function handle(req) {
     switch (req.op) {
         case "ping": return { tick: system.currentTick };
         case "players":
-            return { players: world.getPlayers().map((q) => ({ name: q.name, loc: round(q.location), mode: q.getGameMode(), perm: q.playerPermissionLevel })) };
+            return { players: world.getPlayers().map((q) => ({ name: q.name, id: q.id, loc: round(q.location), mode: q.getGameMode(), perm: q.playerPermissionLevel })) };
         case "cam": {
             const opts = { location: req.loc };
             if (req.facing) opts.facingLocation = req.facing;

@@ -71,7 +71,10 @@
       },
       "minecraft:light_dampening": 0,
       "minecraft:light_emission": 0,
-      "minecraft:map_color": "#2b3036"
+      "minecraft:map_color": "#2b3036",
+      "minecraft:movable": {
+        "movement_type": "immovable"
+      }
     },
     "permutations": [
       {

@@ -177,6 +177,12 @@ players Members.
 - **Retail:** `inputInfo.getMovementVector()` reads the joystick while Movement is locked (forward y≈+0.73, left
   x≈+0.77, right x≈−0.76) and the player stays put → joystick camera switching is possible.
 - **Retail:** a rejoin within one server run also comes back with a normal view, full control and HUD.
+- Spikes S1–S4 (2026-12-12, `docs/v0.1-SPEC.md` §9): `minecraft:movable` immovable works at format 1.21.100 (pistons
+  can't move the blocks); `player.id` of a real (xuid) player is the same after a rejoin, offline bots get a new id
+  per join (match owners by id, then by name); `setCamera` yaw 180 N / 0 S / −90 E / 90 W, pitch > 0 = down; the
+  actionbar is visible with the HUD hidden but fades after ~3 s, and "·" looks like a dash in the pixel font.
+- `scene.sh` scenes can't be restarted in place (the console FIFO exists) and a restarted server can't be re-joined
+  until the game restarts (playbook §15) — test restarts with BDS + bots, not the scene.
 - Bot input flags (`*_raw` in `player_auth_input`) do NOT trigger `playerButtonInput` on BDS 1.26.66.1 (bedrock-protocol
   3.61.0) — test button input on the real client. bedrock-protocol's `update_client_input_locks` flag names are stale;
   the bits are `1 << InputPermissionCategory` (Movement 4, Sneak 32, Jump 64).
