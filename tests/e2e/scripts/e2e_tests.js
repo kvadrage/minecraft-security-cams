@@ -5,7 +5,7 @@
 // `#nocheats` alone runs the tests registered with { nocheats: true } (run.sh --nocheats, a cheats-off server).
 // The bot runner (tests/e2e/bot/run_bots.mjs) uses vcams_test:bot {"id":N,"op":…} → VCAMS_BOT {…}.
 // Patterns and their reasons: skill bedrock-addon-pipeline, references/pipeline.md §10–§12.
-import { world, system, GameMode, CommandPermissionLevel, Player } from "@minecraft/server";
+import { world, system, GameMode, CommandPermissionLevel, Player, BlockTypes, ItemTypes, BlockPermutation, ItemStack, Direction } from "@minecraft/server";
 import { ActionFormData as RealActionFormData, ModalFormData as RealModalFormData, MessageFormData as RealMessageFormData } from "@minecraft/server-ui";
 import * as gt from "@minecraft/server-gametest";
 import { __internals as M } from "./main.js";
@@ -254,6 +254,97 @@ test("player V1: an operator's /vcams:status shows the status page; a Member is 
         removeSims();
     }
 }, { nocheats: true });
+
+// ── V-Cams blocks and items (stage 0b, docs/DESIGN.md) ───────────────────────────
+const CAM = "vcams:v_cam", MONITOR = "vcams:v_monitor", TABLET = "vcams:v_tablet";
+const FACES = ["north", "south", "east", "west", "up", "down"], DIRS = ["north", "south", "east", "west"];
+const states = (b) => { try { return b?.permutation?.getAllStates(); } catch { return undefined; } };
+
+test("blocks: V-Cam and V-Monitor load; every placement state is kept", async () => {
+    for (const id of [CAM, MONITOR]) check(`block type ${id} exists`, !!BlockTypes.get(id));
+    for (const id of [CAM, MONITOR, TABLET]) check(`item type ${id} exists`, !!ItemTypes.get(id), id);
+    const bad = [];
+    let x = 40;
+    for (const f of FACES) for (const d of DIRS) {
+        const b = dim.getBlock({ x: x++, y: Y + 2, z: 30 });
+        b.setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": f, "minecraft:cardinal_direction": d }));
+        const s = states(dim.getBlock(b.location));
+        if (s?.["minecraft:block_face"] !== f || s?.["minecraft:cardinal_direction"] !== d) bad.push({ f, d, s });
+    }
+    check("V-Cam keeps all 24 block_face × cardinal_direction states", bad.length === 0, bad.slice(0, 3));
+    const m = dim.getBlock({ x: 70, y: Y + 2, z: 30 });
+    m.setPermutation(BlockPermutation.resolve(MONITOR, { "minecraft:cardinal_direction": "east", "vcams:screen": true }));
+    check("V-Monitor keeps cardinal_direction and the screen state", states(dim.getBlock(m.location))?.["vcams:screen"] === true &&
+        states(dim.getBlock(m.location))?.["minecraft:cardinal_direction"] === "east", states(dim.getBlock(m.location)));
+    cmd("fill 40 -58 30 70 -58 30 air");
+});
+
+test("blocks: a player places the camera on a wall, a floor and a ceiling, and the monitor on a floor", async () => {
+    // fixtures: a wall block (z 24) and a ceiling block for the sim at z 21, facing south (yaw 0)
+    cmd("fill 48 -60 24 60 -57 24 stone");
+    cmd("setblock 58 -58 23 stone");
+    const place = async (sim, item, target, face, faceLoc) => {
+        sim.setItem(new ItemStack(item, 4), 0, true);
+        sim.lookAtBlock(target);
+        await sleep(2);
+        const ok = sim.useItemInSlotOnBlock(0, target, face, faceLoc);
+        await sleep(3);
+        try { sim.stopInteracting(); } catch { /* */ }
+        await sleep(4);
+        return ok;
+    };
+    try {
+        let s = spawnSim("vcams_builder1", 50, 20);
+        await place(s, CAM, { x: 50, y: FLOOR_Y, z: 22 }, Direction.Up, { x: 0.5, y: 1, z: 0.5 });
+        let b = dim.getBlock({ x: 50, y: Y, z: 22 });
+        check("floor: the camera stands on the floor and looks at the player (block_face up, cardinal north)",
+            b?.typeId === CAM && states(b)?.["minecraft:block_face"] === "up" && states(b)?.["minecraft:cardinal_direction"] === "north",
+            { type: b?.typeId, s: states(b) });
+        s = spawnSim("vcams_builder2", 54, 21);
+        await place(s, CAM, { x: 54, y: Y + 1, z: 24 }, Direction.North, { x: 0.5, y: 0.5, z: 0 });
+        b = dim.getBlock({ x: 54, y: Y + 1, z: 23 });
+        check("wall: the camera hangs on the wall's north face and looks north (block_face north)",
+            b?.typeId === CAM && states(b)?.["minecraft:block_face"] === "north", { type: b?.typeId, s: states(b) });
+        s = spawnSim("vcams_builder3", 58, 20);
+        await place(s, CAM, { x: 58, y: -58, z: 23 }, Direction.Down, { x: 0.5, y: 0, z: 0.5 });
+        b = dim.getBlock({ x: 58, y: -59, z: 23 });
+        check("ceiling: the camera hangs under a block (block_face down, cardinal north)",
+            b?.typeId === CAM && states(b)?.["minecraft:block_face"] === "down" && states(b)?.["minecraft:cardinal_direction"] === "north",
+            { type: b?.typeId, s: states(b) });
+        s = spawnSim("vcams_builder4", 62, 20);
+        await place(s, MONITOR, { x: 62, y: FLOOR_Y, z: 22 }, Direction.Up, { x: 0.5, y: 1, z: 0.5 });
+        b = dim.getBlock({ x: 62, y: Y, z: 22 });
+        check("floor: the monitor's screen faces the player (cardinal north)",
+            b?.typeId === MONITOR && states(b)?.["minecraft:cardinal_direction"] === "north" && states(b)?.["vcams:screen"] === false,
+            { type: b?.typeId, s: states(b) });
+        await place(s, MONITOR, { x: 60, y: Y + 1, z: 24 }, Direction.North, { x: 0.5, y: 0.5, z: 0 });
+        b = dim.getBlock({ x: 60, y: Y + 1, z: 23 });
+        check("wall: the monitor can't be hung on a wall (placement_filter: tops only)", b?.typeId !== MONITOR, { type: b?.typeId });
+        // breaking drops the add-on's item (replace_block_item), not something else
+        s = spawnSim("vcams_breaker", 50, 20);
+        s.setItem(new ItemStack("minecraft:iron_pickaxe", 1), 0, true);
+        s.lookAtBlock({ x: 50, y: Y, z: 22 });
+        await sleep(2);
+        const broke = s.breakBlock({ x: 50, y: Y, z: 22 }, Direction.Up);
+        const gone = await waitFor(() => dim.getBlock({ x: 50, y: Y, z: 22 })?.typeId === "minecraft:air", 60, 2);
+        const itemsNear = (x, z) => dim.getEntities({ type: "minecraft:item", location: { x: x + 0.5, y: Y, z: z + 0.5 }, maxDistance: 4 })
+            .map((e) => e.getComponent("minecraft:item")?.itemStack?.typeId).filter(Boolean);
+        const drop = await waitFor(() => { const d = itemsNear(50, 22); return d.length ? d : undefined; }, 60, 5);
+        info("break by a survival sim", { broke, gone: !!gone, block: dim.getBlock({ x: 50, y: Y, z: 22 })?.typeId, drop, mode: s.getGameMode() });
+        // the same block broken by /setblock … destroy (drops what a player's break would drop)
+        dim.getBlock({ x: 52, y: Y, z: 22 }).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up" }));
+        cmd("setblock 52 -60 22 air destroy");
+        const drop2 = await waitFor(() => { const d = itemsNear(52, 22); return d.length ? d : undefined; }, 40, 5);
+        info("break by /setblock destroy", { drop2 });
+        check("a camera broken by a survival player is gone and drops a V-Cam", !!gone && drop?.includes(CAM) === true, { drop, broke, gone: !!gone });
+        check("…and /setblock … destroy drops a V-Cam too", drop2?.includes(CAM) === true, drop2);
+    } finally {
+        removeSims();
+        cmd("fill 46 -61 18 64 -56 26 air");
+        cmd("fill 46 -61 18 64 -61 26 grass_block");
+        cmd("kill @e[type=item]");
+    }
+});
 
 async function runAll(filter) {
     results.length = 0;

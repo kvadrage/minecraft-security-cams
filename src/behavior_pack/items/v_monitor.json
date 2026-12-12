@@ -1,0 +1,21 @@
+{
+  "format_version": "1.21.100",
+  "minecraft:item": {
+    "description": {
+      "identifier": "vcams:v_monitor",
+      "menu_category": {
+        "category": "items"
+      }
+    },
+    "components": {
+      "minecraft:icon": "vcams_v_monitor",
+      "minecraft:display_name": {
+        "value": "V-Monitor"
+      },
+      "minecraft:block_placer": {
+        "block": "vcams:v_monitor",
+        "replace_block_item": true
+      }
+    }
+  }
+}

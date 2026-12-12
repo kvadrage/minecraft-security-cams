@@ -41,7 +41,8 @@ Owner decisions:
 - Other agents (Codex …): `AGENTS.md` + `docs/agents/PROTOCOL.md`.
 
 ## Current version
-**v0.1.0** — scaffold (2026-12-12, `bedrock-addon-pipeline` skill) + stage-0 spike; no add-on features yet.
+**v0.1.0** — scaffold (2026-12-12, `bedrock-addon-pipeline` skill) + stage-0/0b spikes; the blocks and items exist
+(looks, placement, drops), no scripted features yet.
 Nothing released. The pack icon is a placeholder (pixel-art camera).
 
 ## Tech stack
@@ -62,9 +63,19 @@ src/behavior_pack/
   scripts/commands.js      ← /vcams:… custom commands (GameDirectors, cheatsRequired:false, own isAdmin guard)
   scripts/forms.js         ← server-ui layer: title+body+buttons, UserBusy retry, swappable classes for tests
   scripts/text.js          ← pure: RawMessage helpers, lines() "§r\n", pixel-font glyphs, durations with U+00A0
+  blocks/v_cam.json        ← vcams:v_cam: traits placement_position (minecraft:block_face) + placement_direction
+                             (minecraft:cardinal_direction, +180° = toward the player); permutations pick the wall/floor/
+                             ceiling geometry and rotate it (north 0, west 90, south 180, east 270); no collision
+  blocks/v_monitor.json    ← vcams:v_monitor: cardinal_direction (+180°), state vcams:screen (false/true → off/on
+                             texture), placement_filter: tops only
+  items/v_cam.json, v_monitor.json  ← the blocks' items (same id, block_placer.replace_block_item: 2D icon + name)
+  items/v_tablet.json      ← vcams:v_tablet (plain item, stack 1)
 src/resource_pack/
-  manifest.json, texts/{languages.json, en_US, en_GB (= en_US), ru_RU}.lang
-  textures/…/vcams/…      ← the add-on's own textures only under a namespaced folder (never a vanilla path)
+  manifest.json, texts/{languages.json, en_US, en_GB (= en_US), ru_RU}.lang (names: V-Cam / V-Monitor / V-Tablet keys)
+  models/blocks/v_cam.geo.json (geometry.vcams.v_cam_wall|_floor|_ceiling), v_monitor.geo.json  ← generated
+  textures/blocks/vcams/*, textures/items/vcams/*, terrain_texture.json, item_texture.json, blocks.json (sounds)
+                           ← generated textures; the add-on's own textures only under a namespaced folder
+tools/make-assets.py       ← regenerates the models, block textures and item icons (pure Python, box UV)
 tests/unit/                ← node:test: lang files + names, text helpers, RP assets (npm test)
 tests/e2e/                 ← headless BDS 1.26.13.1 (Docker): run.sh [--smoke|--nocheats|--bots|--keep], run-filter.sh,
                              render_forms.mjs (forms-*.md; fails on missing keys, coloured buttons, non-pixel glyphs)
@@ -151,6 +162,18 @@ players Members.
   cheats off. At most 10 ticking areas per world (shared; the E2E stand uses one: `e2e_area`). Mojang's docs call a
   camera in an unloaded area "not a supported scenario" (MCPE-173523 Won't Fix) → re-check after game updates.
 - The player sees their own body from a camera (third-person look).
+- **Custom blocks (stage 0b, 2026-12-12; BDS 1.26.13.1 E2E + retail):** block/item `format_version` 1.21.100 loads
+  without content-log errors; `minecraft:geometry` and `minecraft:transformation` inside permutations work (one model
+  per mount, rotation [0, r, 0] — north 0, west 90, south 180, east 270 for a north-looking model, checked visually);
+  `placement_position` gives `minecraft:block_face` = the clicked face (wall camera looks away from the wall),
+  `placement_direction` with `y_rotation_offset: 180` gives the direction toward the player; a custom bool state
+  swaps `material_instances` (monitor on/off); `placement_filter` `allowed_faces: ["up"]` refuses walls; an item with
+  the block's id + `block_placer.replace_block_item: true` replaces the block item (2D icon, lang name; `/give`
+  feedback prints "V-Cam"); a survival break drops that item. Simulated players place custom blocks with
+  `useItemInSlotOnBlock(slot, loc, Direction, faceLocation)` and get the same states as a real touch placement.
+- **Retail:** `inputInfo.getMovementVector()` reads the joystick while Movement is locked (forward y≈+0.73, left
+  x≈+0.77, right x≈−0.76) and the player stays put → joystick camera switching is possible.
+- **Retail:** a rejoin within one server run also comes back with a normal view, full control and HUD.
 - Bot input flags (`*_raw` in `player_auth_input`) do NOT trigger `playerButtonInput` on BDS 1.26.66.1 (bedrock-protocol
   3.61.0) — test button input on the real client. bedrock-protocol's `update_client_input_locks` flag names are stale;
   the bits are `1 << InputPermissionCategory` (Movement 4, Sneak 32, Jump 64).

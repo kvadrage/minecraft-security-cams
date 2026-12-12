@@ -1,0 +1,13 @@
+{
+  "format_version": [
+    1,
+    1,
+    0
+  ],
+  "vcams:v_cam": {
+    "sound": "metal"
+  },
+  "vcams:v_monitor": {
+    "sound": "metal"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "resource_pack_name": "vcams",
+  "texture_name": "atlas.items",
+  "texture_data": {
+    "vcams_v_cam": {
+      "textures": "textures/items/vcams/v_cam"
+    },
+    "vcams_v_monitor": {
+      "textures": "textures/items/vcams/v_monitor"
+    },
+    "vcams_v_tablet": {
+      "textures": "textures/items/vcams/v_tablet"
+    }
+  }
+}
