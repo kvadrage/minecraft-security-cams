@@ -9,8 +9,13 @@ impossible in Bedrock (stage 0, `docs/DESIGN.md`).
 Owner decisions:
 - 2026-12-12: name **V-Cams**, namespace `vcams`, items «V-камера» (V-Cam), «V-монитор» (V-Monitor), «V-планшет»
   (V-Tablet); repo `kvadrage/minecraft-security-cams` (the GitHub repo is NOT created yet — needs the owner's yes).
-- 2026-12-12: stage 0 done; `docs/DESIGN.md` lists options and seven open questions. **No feature code before the
-  owner's decisions.**
+- 2026-12-12: stage 0 done (`docs/DESIGN.md`). The owner accepted all seven recommendations («Да, все 7»):
+  1. far cameras: `setCamera` + a temporary ticking area while someone watches (any distance in the same dimension;
+     fallback: near cameras only); 2. the tablet shows your own cameras, a monitor shows its owner's cameras to anyone
+     who uses it, operators see all; 3. in the view: jump = exit, sneak = next camera; 4. leave the view when the
+     viewer takes damage; 5. survival recipes for all three items — show them to the owner before implementing;
+     6. custom block models for the camera and the monitor via spike 0b (the pack icon stays a placeholder for now);
+     7. stay on Script API 2.1.0 (game 1.21.100+), ticking areas via a script command.
 
 ## Owner and conventions (from Prank Chest — keep them)
 - **Messages to the owner are in Russian** — every message, including short progress notes during long runs.
