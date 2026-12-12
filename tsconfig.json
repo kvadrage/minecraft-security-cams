@@ -13,10 +13,12 @@
     "skipLibCheck": true
   },
   "files": [
+    "src/behavior_pack/scripts/cams.js",
     "src/behavior_pack/scripts/commands.js",
     "src/behavior_pack/scripts/forms.js",
     "src/behavior_pack/scripts/main.js",
     "src/behavior_pack/scripts/text.js",
+    "src/behavior_pack/scripts/view.js",
     "tools/console.d.ts"
   ]
 }
