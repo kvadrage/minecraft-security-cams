@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
     camKey, monKey, parseKey, encodeCam, decodeCam, encodeMon, decodeMon, nextNumber, owns, visibleCameras,
-    mountOf, viewPose, YAW, MOUNT, distance2d, statesOf, frontCell, isInteractiveBlock,
+    mountOf, viewPose, YAW, MOUNT, distance2d, statesOf, frontCell, isInteractiveBlock, isSeeThrough,
 } from "../../src/behavior_pack/scripts/cams.js";
 
 const OW = "minecraft:overworld", NE = "minecraft:nether";
@@ -135,4 +135,14 @@ test("isInteractiveBlock: the tablet leaves doors, containers and switches alone
 
 test("distance2d ignores height", () => {
     assert.equal(distance2d({ x: 0, y: 0, z: 0 }, { x: 3, y: 100, z: 4 }), 5);
+});
+
+test("isSeeThrough: glass, panes, bars, grates, fences, carpets… don't make «faces a block»; full lookalikes do", () => {
+    for (const id of ["minecraft:glass", "minecraft:white_stained_glass_pane", "minecraft:iron_bars", "minecraft:copper_bars",
+        "minecraft:waxed_oxidized_copper_bars", "minecraft:copper_grate", "minecraft:oak_fence", "minecraft:oak_fence_gate",
+        "minecraft:chain", "minecraft:lantern", "minecraft:white_carpet", "minecraft:stone_slab", "minecraft:oak_sign",
+        "minecraft:torch", "minecraft:flower_pot", "minecraft:rail"]) assert.equal(isSeeThrough(id), true, id);
+    for (const id of ["minecraft:stone", "minecraft:smooth_stone_double_slab", "minecraft:oak_double_slab", "minecraft:sea_lantern",
+        "minecraft:decorated_pot", "minecraft:oak_leaves", "minecraft:cobblestone_wall", "minecraft:chain_command_block",
+        "minecraft:dirt"]) assert.equal(isSeeThrough(id), false, id);
 });

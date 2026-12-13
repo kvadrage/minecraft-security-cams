@@ -6,7 +6,7 @@ import {
 } from "@minecraft/server";
 import {
     camKey, monKey, parseKey, encodeCam, decodeCam, encodeMon, decodeMon, nextNumber, owns, visibleCameras,
-    viewPose, frontCell, statesOf, distance2d, isInteractiveBlock, CAM_PREFIX, MON_PREFIX,
+    viewPose, frontCell, statesOf, distance2d, isInteractiveBlock, isSeeThrough, CAM_PREFIX, MON_PREFIX,
 } from "./cams.js";
 import { Viewing, AreaPool, joystick, chunkOf } from "./view.js";
 import { actionForm, show } from "./forms.js";
@@ -18,9 +18,6 @@ const LOCKS = ["Movement", "Jump", "Sneak"];
 const NEAR = 32; // blocks: a camera this close whose chunk is loaded needs no ticking area
 const AREA_RADIUS = 2; // chunks (F9)
 const JOY = 2, VIEW_CHECK = 10, BAR_REFRESH = 40, TAP_GAP = 10, JUMP_GRACE = 6, NOTICE_TICKS = 60, READD_GAP = 100;
-// what a camera may face without the «faces a block» warning (the id without its namespace): see-through or thin
-// blocks a ray may still hit
-const SEE_THROUGH = /glass|_pane$|^iron_bars$|fence|(^|_)chain$|lantern$|candle|^scaffolding$|carpet$|^snow_layer$|_slab$|rail$|pressure_plate$|button$|^lever$|sign$|banner$|torch$|skull$|head$|pot$|^end_rod$|^lightning_rod$/;
 const POLL_EVERY = 40; // every registered block is looked at about once per POLL_EVERY ticks (a cursor spreads the work)
 const PAGE = 20; // cameras per list page
 const ICON = "textures/items/vcams/v_cam";
@@ -34,7 +31,11 @@ export function createEngine(ctx) {
     const cams = new Map(); // camKey → record
     const mons = new Map(); // monKey → record
     const viewing = new Viewing({ budget: 4 });
-    const live = new Map(); // playerId → {player, locked, hud, touch, zone, bar, notice, scope}
+    const live = new Map(); // playerId → {player, locked, hud, touch, zone, bar, connecting, notice, scope}
+    /** E2E seam (never set in play): hold the confirmation of far views, to test what happens while one connects. */
+    const test = { holdConfirm: false };
+    /** The bottom line now: a live notice, else «Connecting…» while unconfirmed, else the steady line. */
+    const barText = (st, sess, now) => (st.notice && st.notice.until > now ? st.notice.msg : sess && !sess.confirmed && st.connecting ? st.connecting : st.bar);
     const areaDim = new Map(); // area name → dimension id
     const removedAt = new Map(); // area name → tick it was removed: BDS refuses to re-add a name in the same tick
     const pendingAdd = new Map(); // area name → token of its deferred add (a removal or a newer add cancels it)
@@ -106,7 +107,7 @@ export function createEngine(ctx) {
         const dir = { x: fc.x - block.location.x, y: 0, z: fc.z - block.location.z };
         // the eye is still inside our own block's cell: cameras are skipped by type
         const hit = block.dimension.getBlockFromRay(eye, dir, { includePassableBlocks: false, includeLiquidBlocks: false, maxDistance: 1, excludeTypes: [CAM] });
-        return !!hit && !SEE_THROUGH.test(hit.block.typeId.replace(/^.*:/, ""));
+        return !!hit && !isSeeThrough(hit.block.typeId);
     }
     function unregister(key) {
         if (key.startsWith(CAM_PREFIX)) {
@@ -224,8 +225,9 @@ export function createEngine(ctx) {
                     case "marker": player.setDynamicProperty(MARKER, JSON.stringify({ locked: st.locked, hud: st.hud, touch: st.touch })); break;
                     case "bar": {
                         const msg = tr(e.key, camName(e.cam, player), String(e.index), String(e.total));
-                        if (e.notice) st.notice = { msg, until: e.key === `${NS}.view.connecting` ? Infinity : system.currentTick + (e.ticks ?? NOTICE_TICKS) };
-                        else { st.bar = msg; st.notice = undefined; }
+                        if (e.key === `${NS}.view.connecting`) { st.connecting = msg; st.notice = undefined; }
+                        else if (e.notice) st.notice = { msg, until: system.currentTick + NOTICE_TICKS };
+                        else { st.bar = msg; st.notice = undefined; st.connecting = undefined; }
                         player.onScreenDisplay.setActionBar(msg);
                         break;
                     }
@@ -294,7 +296,7 @@ export function createEngine(ctx) {
         let pl = p?.exists ? viewing.plan(id, p) : null;
         let noArea = `${NS}.exit.pool_full`; // all our area names are in use
         if (pl && !areaCommand(pl, list[index])) { pl = null; noArea = `${NS}.exit.no_area`; } // the world refused it
-        live.set(id, { player, locked: [], hud: [], touch: false, zone: "unknown", bar: undefined, notice: undefined, scope });
+        live.set(id, { player, locked: [], hud: [], touch: false, zone: "unknown", bar: undefined, connecting: undefined, notice: undefined, scope });
         run(player, id, viewing.open(id, list, index, source, p, pl, system.currentTick, noArea));
         if (!viewing.isViewing(id)) live.delete(id);
     }
@@ -453,7 +455,8 @@ export function createEngine(ctx) {
             if (!viewing.isViewing(p.id)) return;
             ev.cancel = true;
             const st = live.get(p.id);
-            if (st?.bar) system.run(() => safe(() => p.onScreenDisplay.setActionBar(st.bar))); // the Watch button: show the hint
+            const msg = st && barText(st, viewing.session(p.id), system.currentTick);
+            if (msg) system.run(() => safe(() => p.onScreenDisplay.setActionBar(msg))); // the Watch button: show the line
         });
         world.afterEvents.itemUse.subscribe((ev) => {
             if (ev.itemStack?.typeId !== TABLET || !loaded) return;
@@ -532,11 +535,11 @@ export function createEngine(ctx) {
                     continue;
                 }
                 if (!sess.confirmed) {
-                    if (b) run(p, id, viewing.confirm(id)); // the server has the camera's chunk: show it
+                    if (b && !test.holdConfirm) run(p, id, viewing.confirm(id)); // the server has the camera's chunk: show it
                     else if (checkNow) run(p, id, viewing.waiting(id, now), "signalLost");
                 }
                 if (barNow && viewing.isViewing(id)) {
-                    const msg = s.notice && s.notice.until > now ? s.notice.msg : s.bar;
+                    const msg = barText(s, viewing.session(id), now);
                     if (msg) safe(() => p.onScreenDisplay.setActionBar(msg));
                 }
             }
@@ -602,6 +605,6 @@ export function createEngine(ctx) {
         subscribe, init, release, exitSelf, isViewing, counts, areaHolders, openList, openTablet, openAll, openMonitor,
         startView, stepView, endView,
         // for the E2E build
-        _: { cams, mons, viewing, live, probe, register, unregister, restoreMarker, MARKER, suspect },
+        _: { cams, mons, viewing, live, probe, register, unregister, restoreMarker, MARKER, suspect, test },
     };
 }

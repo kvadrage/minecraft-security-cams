@@ -89,7 +89,8 @@ src/resource_pack/
   textures/blocks/vcams/*, textures/items/vcams/*, terrain_texture.json, item_texture.json, blocks.json (sounds)
                            ← generated textures; the add-on's own textures only under a namespaced folder
 tools/make-assets.py       ← regenerates the models, block textures and item icons (pure Python, box UV)
-tests/unit/                ← node:test: lang files + names, text helpers, RP assets (npm test)
+tests/unit/                ← node:test (npm test): cams.js, view.js (the view state machine, the area pool, the far-view
+                             limit), lang files + names, text helpers, recipes, RP assets
 tests/e2e/                 ← headless BDS 1.26.13.1 (Docker): run.sh [--smoke|--nocheats|--bots|--keep], run-filter.sh,
                              render_forms.mjs (forms-*.md; fails on missing keys, coloured buttons, non-pixel glyphs)
 tests/e2e/bot/             ← real-client bots (bedrock-protocol): setup.sh, lib.mjs, items.mjs, run_bots.mjs
@@ -101,8 +102,9 @@ tools/client-emu/          ← the retail game in the Android emulator (shared A
 spikes/stage0/             ← throwaway stage-0 spike (README): spike.js (camera view / input / HUD probes), run.sh +
                              spike_bots*.mjs (BDS + bots, cheats off), scene.sh (the same in the emulator scene)
 store/curseforge/          ← store page kit (description EN then RU, summary, changelog, upload checklist)
-docs/                      ← DESIGN.md (stage 0 + options, Russian), stage0/ (reviewed emulator frames), release notes
-                             vX.Y.Z-RN.md, the beta tester checklist (Russian)
+docs/                      ← v0.1-SPEC.md (the authoritative implementation spec: data, modules, exit-path table, tests,
+                             reviews), DESIGN.md (stage 0 + options + the owner's decisions, Russian), stage0/ (reviewed
+                             emulator frames), release notes vX.Y.Z-RN.md, the beta tester checklist (Russian)
 QUESTIONS.md               ← the in-game checklist (only what needs a screen) + open questions
 ```
 
@@ -182,10 +184,11 @@ players Members.
   (Released 3 ticks later), sneak fires Pressed + Released in one tick; the exit works within 1 tick; the joystick
   doesn't move the player; dragging doesn't rotate a free camera. Hiding `TouchControls` too removes the jump/sneak
   buttons → no way out on touch → always keep TouchControls.
-- **Retail:** the camera view, the input locks and the hidden HUD survive death + respawn → the engine ends the view
-  at death (world effects only) and keeps the marker; the next spawn restores exactly what the marker lists — never a
-  blind unlock (another add-on's or an operator's locks stay). After a server restart + rejoin the locks/HUD were back
-  to normal (bots); a rejoin within one server run too (retail, below).
+- **Retail:** the camera view, the input locks and the hidden HUD survive death + respawn. After a server restart +
+  rejoin the locks/HUD were back to normal (bots); a rejoin within one server run too (retail, below). → The engine
+  (E2E V8, V10) ends the view at death with world effects only and keeps the marker; the next spawn restores exactly
+  what the marker lists — never a blind unlock: a lock that was already off before the view stays off (a
+  Movement/Jump/Sneak lock someone else sets DURING the view is lifted with ours).
 - Chunks: on `setCamera` the server re-centres the chunk publisher on the camera (`network_chunk_publisher_update`
   with the camera's coordinates) and sends the chunks around it that are loaded — it loads none for a camera.
   Retail with render distance 7: a camera up to ~80 blocks from the player shows the world, 96+ only sky. Scripts see
@@ -226,6 +229,17 @@ players Members.
   tablet on a door opens the door, on grass the list (rule B); `adb shell input keyevent` (SPACE, W) does NOT reach the
   game on this AVD → the keyboard/gamepad exit is for the tester. `/vcams:exit` is the proven way out without a button
   (bots: a Member types it, cheats off); the `getButtonState(Jump)` fallback is unverified (nothing has needed it).
+- **Retail walk 2026-12-12 (after 2a7d55e/fb88340, EN):** with touch «toggle crouch» on, sneak + a tablet tap on a door
+  opens the camera list and the door stays shut; standing, the tap opens the door (rule B both ways); a camera 400
+  blocks away shows the world with the steady line within ~1 s; far → near → far switching removes and re-adds the
+  area; after the jump exit no area is left. The game's `minecraft://connect/?serverUrl=…&serverPort=…` deep link
+  shows an «Online play is not rated» notice (Proceed) — needs the owner's OK, so join through Play → Servers → scroll
+  to the bottom → «My servers» → the 19155 entry → PLAY → «Trust and Join» instead.
+- **Retail walk of the new texts (2026-12-12, RU + EN, a debug copy of the BP):** the bottom line with another owner's
+  name fits on one line on the phone («Камера 1 ∙ Steve ∙ 2 из 2 ∙ прыжок — выход, присесть — дальше»); the far-view
+  warning (a 4-line chat message + the line), «10 минут прошли…», «слишком много далёких камер», «ты больше не
+  оператор» all render in the pixel font. The game language is switched in the MAIN-menu Settings → Language (the
+  in-game Settings have no Language); restore English (United States) after a walk.
 - Setting the camera only after the chunk is loaded removes the content-log WARN «Placing the camera outside a loaded
   and ticking chunk is not supported».
 - `system.runInterval(fn, 2)` + `system.currentTick % 10 === 0` never fires when the interval started on an odd tick
@@ -250,6 +264,10 @@ players Members.
   never `mkdir <lock>; …` — a held lock must stop the start (2026-12-12: a `;` started a V-Cams scene on 19155 right
   after another session had locked the emulator).
 - Never edit `tests/e2e/run.sh` / `tools/playtest/start.sh` while they run (bash reads them as it goes).
+- Texts behind states the scene can't reach quickly (another owner, the 10-minute limit, a full pool, a de-op): run the
+  scene with a debug copy of the BP — `SCENE_BP_DIR=<copy of src/behavior_pack>` whose main.js appends a
+  `scriptevent vcams_dbg:set {…}` hook (set `viewing.farLimit`/`farWarn`, `viewing.pool.budget`, register a camera for
+  a made-up owner through `__internals.engine._.register`). Never commit that hook.
 - Run order before telling the owner something works: unit + typecheck → full E2E on the played versions →
   `--smoke` → `--nocheats` → `--bots` → the rendering client walk (both languages) → the beta tester.
 - Still manual (`QUESTIONS.md`): sounds and their loudness, fun/feel, the iPad/Windows layouts.

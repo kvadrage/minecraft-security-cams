@@ -11,22 +11,30 @@ Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off
   ticking-area pool, joystick hysteresis, lang files, names, recipes (no vanilla collision), RP assets;
 - E2E with simulated players (BDS 1.26.13.1 / 1.26.66.1 / 1.26.70.3; smoke 1.21.100.7): blocks load, every placement
   state, placement on a wall/floor/ceiling, pistons can't move them, breaking drops the item, registry (owner,
-  numbers, unregister on break / `/setblock`), lists (own / operator / monitor), the view (locks, HUD, marker), every
-  exit path (jump, damage, death, dimension, game mode, camera gone, `/vcams:release`), far cameras' ticking areas,
+  numbers, unregister on break / an explosion / `/setblock`), lists (own / operator / monitor), the view (locks, HUD,
+  marker), each kind of exit (the exit itself after jump; damage, a lethal hit, death, dimension, game mode, the
+  camera broken or removed under its viewer, `/vcams:release` — the exact trigger per row is in the spec's exit
+  table), far cameras' ticking areas (one re-add per shared area, at its place; a connecting view's checks),
   marker restore (kept through death, restored at the respawn with the HUD; hidden touch controls), the registry and
   the removal of leftover areas (also beyond the budget, in two dimensions) after a restart; `/vcams:exit`
   (script-run); an operator's «All cameras» button; a de-opped operator's view ends; a monitor removed under its
   viewer, or broken while its list is open; a full pool / a full world = no view, with the right message; deferred
   area adds; a switch in a full world moves the viewer's own area; a viewer who leaves takes the area away; the
-  far-view limit (shortened: the warning, then the exit); the «faces a block» warning (stone yes; grass, glass,
-  carpet no);
+  far-view limit (shortened: the warning stays the bottom line through a switch, then the exit); the owner's name on
+  a guest's bottom line; the «faces a block» warning (stone, double slab, sea lantern yes; grass, glass, carpet,
+  copper bars and grates no);
 - real-client bots (cheats off, Members): the tablet's real form, the view packets, the damage exit, a real monitor
   tap, a Member's `/vcams:list` refused, a Member typing `/vcams:exit`, the tablet on a chest opens the chest;
 - the retail game 1.26.70.3 on Android (emulator, touch), English and Russian: placement by touch, the tablet's
   «Watch/Смотреть» button, the list, the view and its actionbar, sneak / joystick switching, jump exit, the monitor's
   list and screen, a far camera (fade, area added and removed), the damage exit; after the v2 rework (2026-12-12): the
   tablet on a door opens the door and on grass the list with «All cameras», an empty-hand monitor tap, far-to-far
-  switching (300 ↔ 900 blocks: one area at a time, no content-log warning), the area removed on exit.
+  switching (300 ↔ 900 blocks: one area at a time, no content-log warning), the area removed on exit; after the review
+  fixes (2026-12-12, EN): sneak + the tablet on a door opens the list (the door stays shut), a 400-block camera, far ↔
+  near switching removes and re-adds the area.
+- the retail game, the new texts (2026-12-12, RU + EN, a debug copy of the pack with a short limit): the bottom line
+  with another owner's name (fits on one line on a phone), the far-view warning (chat + line), «10 минут прошли»,
+  «слишком много далёких камер», «ты больше не оператор».
 
 **Only a person can judge** (the beta tester: `docs/BETA-TEST-ru.md`):
 
@@ -36,7 +44,10 @@ V1. **Looks.** A V-Cam on a wall, on the floor and under a ceiling; a V-Monitor 
 V2. **The view.** Tablet → a camera: is the picture where the camera's lens is? Is the line at the bottom («Камера 1 ∙
     1 из 2 ∙ прыжок — выход, присесть — дальше») readable and not cut off on your screen?
 V3. **Keyboard / gamepad** (Windows 1.26.13): Space leaves the view, Shift goes to the next camera; right-click with
-    the tablet opens the list. On iPad: the «Смотреть» button, jump/sneak buttons.
+    the tablet opens the list. With a gamepad: does A, which picks the camera in the list, leave the view at once, or
+    does the view stay and A then leave it? On iPad: the «Смотреть» button, jump/sneak buttons. (Critique spike C1.)
+V3b. **A camera against a block** (critique spike C6): a wall camera in a 1-deep notch facing stone, with a lit room
+    behind the stone — does anything behind the stone show through?
 V4. **Sound while watching**: do you hear what happens at the camera or around your character? (Unverified: the
     emulator records no sound.)
 V5. **Far camera** (200+ blocks): the black «Подключение…» screen, then the view — how long on your device? Mobs move?

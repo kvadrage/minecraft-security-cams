@@ -11,8 +11,8 @@ mine, keep an eye on the base while you are far away — even hundreds of blocks
 
 - Looking through a camera switches **your own view**: your character stays where it is, can't move, and other
   players see it standing there. Jump to come back. Taking damage ends the view at once.
-- A camera far away is kept loaded (a *ticking area*) only while someone watches it, so mobs and redstone there keep
-  running during that time. At most 4 far cameras can be watched at once (a world has 10 ticking areas in total),
+- A camera far away (more than 32 blocks from you, or in a part of the world that isn't loaded) is kept loaded (a
+  *ticking area*) only while someone watches it, so mobs and redstone there keep running during that time. At most 4 far cameras can be watched at once (a world has 10 ticking areas in total),
   and a far camera for 10 minutes in a row: 30 seconds before, a warning; open it again right away if you need to.
 - The add-on never changes blocks you didn't place. If it is removed, the view and the controls come back by
   themselves the next time you join. If the game closed while someone watched a far camera, open the world once
@@ -55,7 +55,7 @@ Requires Bedrock **1.21.100** or newer. No experiments, no cheats.
 
 ```
 npm install                     # typings (tsc only; the game needs nothing)
-npm test                        # unit tests: lang files, names, text helpers, RP assets
+npm test                        # unit tests: camera records and lists, the view state machine, lang files, names, recipes, RP assets
 npm run typecheck
 tests/e2e/run.sh                # headless BDS 1.26.13.1 in Docker: full suite + restart
 tests/e2e/run.sh --nocheats     # cheats off

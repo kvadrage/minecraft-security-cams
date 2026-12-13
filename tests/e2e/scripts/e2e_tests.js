@@ -5,7 +5,7 @@
 // `#nocheats` alone runs the tests registered with { nocheats: true } (run.sh --nocheats, a cheats-off server).
 // The bot runner (tests/e2e/bot/run_bots.mjs) uses vcams_test:bot {"id":N,"op":…} → VCAMS_BOT {…}.
 // Patterns and their reasons: skill bedrock-addon-pipeline, references/pipeline.md §10–§12.
-import { world, system, GameMode, CommandPermissionLevel, Player, BlockTypes, ItemTypes, BlockPermutation, ItemStack, Direction, HudElement, HudVisibility, InputPermissionCategory } from "@minecraft/server";
+import { world, system, GameMode, CommandPermissionLevel, Player, ScreenDisplay, Dimension, BlockTypes, ItemTypes, BlockPermutation, ItemStack, Direction, HudElement, HudVisibility, InputPermissionCategory } from "@minecraft/server";
 import { camKey, monKey } from "./cams.js";
 import { ActionFormData as RealActionFormData, ModalFormData as RealModalFormData, MessageFormData as RealMessageFormData } from "@minecraft/server-ui";
 import * as gt from "@minecraft/server-gametest";
@@ -189,13 +189,52 @@ function proveChat(p) {
     return CHAT.ok;
 }
 const chatWith = (from, name, key) => chats.slice(from).filter((c) => c.player === name && hasKey(c.message, key));
+// the bottom line (ScreenDisplay.setActionBar: not per player — the checks filter by content) and the add-on's
+// ticking-area commands (Dimension.runCommand), proven by probes like the chat
+const bars = [], areaCmds = [];
+const WRAP = { bar: undefined, cmd: undefined, ok: false };
+function captureBarsAndAreas(on) {
+    try {
+        if (on && !WRAP.bar) {
+            const ob = ScreenDisplay.prototype.setActionBar, oc = Dimension.prototype.runCommand;
+            ScreenDisplay.prototype.setActionBar = function (m, ...rest) {
+                try { if (hasKey(m, "vcams.view.bar") || hasKey(m, "vcams.view.connecting") || hasKey(m, "vcams.view.time_warning") || hasKey(m, "vcams_test.probe")) bars.push({ message: m, tick: system.currentTick }); } catch { /* */ }
+                return ob.call(this, m, ...rest);
+            };
+            Dimension.prototype.runCommand = function (c, ...rest) {
+                try { if (String(c).startsWith("tickingarea")) areaCmds.push({ c: String(c), tick: system.currentTick }); } catch { /* */ }
+                return oc.call(this, c, ...rest);
+            };
+            WRAP.bar = ob;
+            WRAP.cmd = oc;
+            WRAP.ok = false;
+        } else if (!on && WRAP.bar) {
+            ScreenDisplay.prototype.setActionBar = WRAP.bar;
+            Dimension.prototype.runCommand = WRAP.cmd;
+            WRAP.bar = WRAP.cmd = undefined;
+        }
+    } catch (e) {
+        info("bar/command capture not possible", String(e));
+    }
+}
+/** Prove the bottom-line capture on a real player object (like proveChat). */
+function proveBars(p) {
+    const n = bars.length;
+    try { p.onScreenDisplay.setActionBar({ translate: "vcams_test.probe" }); } catch { /* */ }
+    WRAP.ok = bars.length === n + 1;
+    return WRAP.ok;
+}
+/** The JSON of a bar or chat message (lang keys and their arguments, e.g. an owner's name). */
+const json = (m) => JSON.stringify(m ?? "");
 function scriptedStart() {
     useFormClasses(FAKE_UI);
     captureChat(true);
+    captureBarsAndAreas(true);
 }
 function scriptedEnd() {
     useFormClasses(undefined);
     captureChat(false);
+    captureBarsAndAreas(false);
 }
 
 // answers to the forms, in order
@@ -422,10 +461,24 @@ test("cams: placing registers a camera (owner, number, placement states); breaki
         cmd("setblock 16 -60 4 air");
         await waitFor(() => !E().cams.has(k2), 140, 10);
         check("a camera removed by /setblock is unregistered by the poll (seen gone twice)", !E().cams.has(k2));
+        // an explosion: blockExplode unregisters it in the same tick the block goes (the poll needs two readings ≥ 3 apart)
+        const tx = 88, tz = 6, kt = camKey(OW, tx, Y, tz);
+        dim.getBlock({ x: tx, y: Y, z: tz }).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }));
+        E().register(dim.getBlock({ x: tx, y: Y, z: tz }), a);
+        cmd(`summon tnt ${tx} ${Y} ${tz + 1}`);
+        const gone = await waitFor(() => dim.getBlock({ x: tx, y: Y, z: tz })?.typeId !== CAM, 160, 1);
+        const sameTick = E().cams.has(kt);
+        await sleep(3); // after-events come at the end of the tick; the poll would need two readings ~40 ticks apart
+        check("an explosion unregisters the camera within 3 ticks (blockExplode, not the poll)", !!gone && !E().cams.has(kt),
+            { gone: !!gone, registeredInTheSameTick: sameTick, registered: E().cams.has(kt) });
+        cmd(`fill ${tx - 5} -63 ${tz - 5} ${tx + 5} -62 ${tz + 5} dirt`);
+        cmd(`fill ${tx - 5} -61 ${tz - 5} ${tx + 5} -61 ${tz + 5} grass_block`);
+        cmd(`fill ${tx - 5} -60 ${tz - 5} ${tx + 5} -56 ${tz + 5} air`);
+        cmd("kill @e[type=item]");
     } finally {
         removeSims();
         cleanEngineArea();
-        for (const k of [...E().cams.keys()]) if (k.includes("|-60|4")) E().unregister(k);
+        for (const k of [...E().cams.keys()]) if (k.includes("|-60|4") || k.includes("|88|-60|6")) E().unregister(k);
     }
 });
 
@@ -440,11 +493,15 @@ test("cams: «this camera faces a block» only for blocks that hide the view (no
         const cases = [
             ["stone", "up", "north", true], ["short_grass", "up", "north", false], ["glass", "up", "north", false],
             ["white_carpet", "up", "north", false], ["air", "up", "north", false], ["stone", "north", "north", true],
+            ["smooth_stone_double_slab", "up", "north", true], ["sea_lantern", "up", "north", true],
+            ["copper_bars", "up", "north", false], ["copper_grate", "up", "north", false],
         ];
         for (let i = 0; i < cases.length; i++) {
             const [front, face, dir, warn] = cases[i];
-            const x = 60 + i * 3, z = 26;
+            const x = 46 + i * 3, z = 26;
             cmd(`setblock ${x} ${Y} ${z - 1} ${front}`); // north of the camera: where both mounts look here
+            const there = dim.getBlock({ x, y: Y, z: z - 1 })?.typeId;
+            check(`setup: ${front} in front`, there === `minecraft:${front}`, there);
             const loc = { x, y: Y, z };
             dim.getBlock(loc).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": face, "minecraft:cardinal_direction": dir }));
             placed.push(loc);
@@ -566,6 +623,23 @@ test("view: picking a camera locks the player and hides the HUD; jump, damage an
         check("V4 …and says the camera is gone", CHAT.ok && chatWith(c1, v.name, "vcams.exit.camera_gone").length === 1, chats.slice(c1));
         await waitFor(() => !E().cams.has(k2), 120, 5); // the poll unregisters it: two readings ≥ 3 ticks apart
         check("V4 …and the poll unregisters it", !E().cams.has(k2));
+        // V4b: another player breaks the camera under the viewer: playerBreakBlock unregisters it and ends the view at once
+        const breaker = spawnSim("vcams_breaker", 24, 2);
+        await sleep(5);
+        await drive(async () => M.engine.openTablet(v), [pressAt(0)]);
+        await sleep(3);
+        const w4 = E().viewing.session(v.id)?.cam === k1;
+        const c4 = chats.length;
+        breaker.setItem(new ItemStack("minecraft:iron_pickaxe", 1), 0, true);
+        breaker.teleport({ x: 26.5, y: Y, z: 2.5 }, { dimension: dim, rotation: { x: 0, y: 0 } });
+        breaker.lookAtBlock({ x: 26, y: Y, z: 4 });
+        await sleep(2);
+        breaker.breakBlock({ x: 26, y: Y, z: 4 }, Direction.Up);
+        const broke = await waitFor(() => dim.getBlock({ x: 26, y: Y, z: 4 })?.typeId !== CAM, 60, 1);
+        await waitFor(() => !E().cams.has(k1) && !E().viewing.isViewing(v.id), 5, 1); // the after-event: end of the tick
+        check("V4b a camera broken by another player under its viewer: unregistered and the view ends within 5 ticks", w4 && !!broke &&
+            !E().cams.has(k1) && !E().viewing.isViewing(v.id), { w4, broke: !!broke, reg: E().cams.has(k1), viewing: E().viewing.isViewing(v.id) });
+        check("V4b …with «the camera is gone»", CHAT.ok && chatWith(c4, v.name, "vcams.exit.camera_gone").length === 1, chats.slice(c4));
     } finally {
         scriptedEnd();
         removeSims();
@@ -593,15 +667,16 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         await waitFor(() => dim.getBlock(farLoc) && dim.getBlock(far2), 200, 10);
         const a = spawnSim("vcams_far_a", 30, 12), b = spawnSim("vcams_far_b", 32, 12);
         await sleep(5);
-        check("chat capture works (the chat checks below are real)", proveChat(a) && proveChat(b));
+        check("chat and bottom-line capture work (the checks below are real)", proveChat(a) && proveChat(b) && proveBars(a));
         makeOperator(b); // b watches a's cameras through the operators' "all" scope
-        for (const loc of [farLoc, far2]) {
+        const near1 = { x: 416, y: Y, z: 4 }; // the chunk next to farLoc's: an area around farLoc covers it (F9)
+        for (const loc of [farLoc, far2, near1]) {
             dim.getBlock(loc).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }));
             E().register(dim.getBlock(loc), a);
         }
         cmd("tickingarea remove e2e_far1");
         cmd("tickingarea remove e2e_far2");
-        const fk1 = camKey(OW, farLoc.x, farLoc.y, farLoc.z), fk2 = camKey(OW, far2.x, far2.y, far2.z);
+        const fk1 = camKey(OW, farLoc.x, farLoc.y, farLoc.z), fk2 = camKey(OW, far2.x, far2.y, far2.z), fk3 = camKey(OW, near1.x, near1.y, near1.z);
         M.engine.startView(a, [fk1, fk2], 0, { kind: "tablet" }, "own");
         check("F1 a far camera gets a ticking area (vcams_v1) before anything else", E().viewing.session(a.id)?.area === "vcams_v1" && pool.inUse() === 1, E().viewing.session(a.id));
         const conf = await waitFor(() => E().viewing.session(a.id)?.confirmed, 200, 5);
@@ -640,9 +715,14 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         M.engine.startView(a, [fk1, fk2], 0, { kind: "tablet" }, "own");
         check("F3 setup: V-Cams takes the world's last slot", E().viewing.session(a.id)?.area === "vcams_v1", { foreign: foreign.length, s: E().viewing.session(a.id) });
         // F5: a switch to another far camera when the world has no slot for a new area moves the viewer's own one
+        const k5 = areaCmds.length;
         M.engine.stepView(a, +1);
         const s5 = E().viewing.session(a.id);
         check("F5 a full world: the switch moves the viewer's own area (no new slot needed)", s5?.cam === fk2 && s5?.area === "vcams_v1" && pool.inUse() === 1, s5);
+        await sleep(4);
+        const moved = areaCmds.slice(k5).map((x) => x.c);
+        check("F5 …the area is re-added around the new camera (480), 2 ticks after its removal", moved.includes("tickingarea remove vcams_v1") &&
+            moved.some((c) => c.startsWith("tickingarea add circle 480 ") && c.endsWith(" vcams_v1 false")), moved);
         const conf5 = await waitFor(() => E().viewing.session(a.id)?.confirmed, 200, 5);
         check("F5 …the moved area loads the new camera", !!conf5, E().viewing.session(a.id));
         check("F5 …and exists in the world (the deferred re-add ran)", cmdQuiet("tickingarea remove vcams_v1") > 0);
@@ -666,20 +746,58 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         // F7 (owner decision 10): a far view closes after 10 minutes in a row, warned 30 s before — shortened here
         for (const n of foreign.splice(0)) cmdQuiet(`tickingarea remove ${n}`);
         await sleep(2);
-        E().viewing.farLimit = 120;
-        E().viewing.farWarn = 60;
+        E().viewing.farLimit = 400;
+        E().viewing.farWarn = 300;
         const c7 = chats.length;
-        M.engine.startView(b, [fk1], 0, { kind: "command" }, "all");
+        M.engine.startView(b, [fk1, fk2], 0, { kind: "command" }, "all");
         check("F7 setup: a far view has a clock", E().viewing.session(b.id)?.farSince != null, E().viewing.session(b.id));
-        await waitFor(() => chatWith(c7, b.name, "vcams.view.time_warning_chat").length > 0, 100, 5);
+        await waitFor(() => chatWith(c7, b.name, "vcams.view.time_warning_chat").length > 0, 150, 5);
         check("F7 the warning comes before the limit, once, and the view goes on", CHAT.ok &&
             chatWith(c7, b.name, "vcams.view.time_warning_chat").length === 1 && E().viewing.isViewing(b.id), chats.slice(c7));
-        await waitFor(() => !E().viewing.isViewing(b.id), 100, 5);
+        // a switch to the other far camera keeps the clock — and the warning stays the bottom line once it is shown
+        const b7 = bars.length;
+        M.engine.stepView(b, +1);
+        await waitFor(() => E().viewing.session(b.id)?.confirmed, 200, 2);
+        const after7 = bars.slice(b7).map((x) => x.message).filter((m) => !hasKey(m, "vcams.view.connecting"));
+        check("F7 after a switch the bottom line is still the warning, never the plain line", WRAP.ok && E().viewing.isViewing(b.id) &&
+            after7.length > 0 && after7.every((m) => hasKey(m, "vcams.view.time_warning")), after7.map(json));
+        await waitFor(() => !E().viewing.isViewing(b.id), 350, 5);
         check("F7 the limit ends the view and frees the area", !E().viewing.isViewing(b.id) && pool.inUse() === 0 &&
             enabled(b, "Movement") === true, pool.inUse());
         check("F7 …and says so", CHAT.ok && chatWith(c7, b.name, "vcams.exit.time_limit").length === 1, chats.slice(c7));
         E().viewing.farLimit = lim0;
         E().viewing.farWarn = warn0;
+        // F8: a view still connecting gets the loop's checks too (here: a de-op) and keeps «Connecting…» on the bottom line
+        E().test.holdConfirm = true;
+        const b8 = bars.length, c8 = chats.length;
+        M.engine.startView(b, [fk2], 0, { kind: "command" }, "all");
+        await sleep(45); // past a bottom-line refresh (every 40 ticks)
+        const s8 = E().viewing.session(b.id);
+        const conn = bars.slice(b8).filter((x) => hasKey(x.message, "vcams.view.connecting")).length;
+        check("F8 a connecting view keeps «Connecting…» on the bottom line (refreshed)", WRAP.ok && s8?.confirmed === false && conn >= 2,
+            { confirmed: s8?.confirmed, connecting: conn });
+        b.commandPermissionLevel = CommandPermissionLevel.Any;
+        await waitFor(() => !E().viewing.isViewing(b.id), 20, 1);
+        check("F8 …and a de-op still ends it (the 10-tick check runs for connecting views)", !E().viewing.isViewing(b.id) &&
+            CHAT.ok && chatWith(c8, b.name, "vcams.exit.deop").length === 1, chats.slice(c8));
+        makeOperator(b);
+        // F9: two viewers waiting on one shared area: one re-add, at the place the area was added for
+        M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own");
+        M.engine.startView(b, [fk3], 0, { kind: "command" }, "all");
+        const area9 = E().viewing.session(a.id)?.area;
+        check("F9 setup: the second viewer shares the first one's area", !!area9 && E().viewing.session(b.id)?.area === area9 && pool.inUse() === 1,
+            { a: E().viewing.session(a.id)?.area, b: E().viewing.session(b.id)?.area });
+        const k9 = areaCmds.length;
+        for (const sim of [a, b]) E().viewing.session(sim.id).waitFrom -= 100; // both have waited 100 ticks for the chunk
+        await sleep(15);
+        const re = areaCmds.slice(k9).map((x) => x.c);
+        check("F9 one re-add for both viewers, around the first camera (400), not the second's (416)",
+            re.filter((c) => c === `tickingarea remove ${area9}`).length === 1 &&
+            re.filter((c) => c.startsWith("tickingarea add ")).length === 1 && re.some((c) => c.startsWith("tickingarea add circle 400 ")), re);
+        E().test.holdConfirm = false;
+        M.engine.endView(a.id, "jump");
+        M.engine.endView(b.id, "jump");
+        await sleep(3);
         // F6: a viewer who leaves (disconnects) while watching a far camera takes the area with them
         M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own");
         const n6 = E().viewing.session(a.id)?.area;
@@ -694,9 +812,10 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         pool.budget = budget0;
         E().viewing.farLimit = lim0;
         E().viewing.farWarn = warn0;
+        E().test.holdConfirm = false;
         for (const n of foreign) cmdQuiet(`tickingarea remove ${n}`);
         removeSims();
-        for (const k of [...E().cams.keys()]) if (k.includes("|400|") || k.includes("|480|")) E().unregister(k);
+        for (const k of [...E().cams.keys()]) if (k.includes("|400|") || k.includes("|480|") || k.includes("|416|")) E().unregister(k);
         cmdQuiet("tickingarea remove e2e_far1");
         cmdQuiet("tickingarea remove e2e_far2");
     }
@@ -754,6 +873,17 @@ test("view exits: the monitor screen, /vcams:release, game-mode change, another 
             hidden(v, "TouchControls") === true && hidden(v, "Health") === true && hidden(v, "Hotbar") === false,
             { touch: hidden(v, "TouchControls"), health: hidden(v, "Health"), hotbar: hidden(v, "Hotbar") });
         v.onScreenDisplay.setHudVisibility(HudVisibility.Reset, [HudElement.TouchControls, HudElement.Health]);
+        // V10: a lethal hit while watching: handled like a death (world effects only, the marker kept until the respawn)
+        await sleep(5);
+        check("V10 watching again", await watch());
+        v.applyDamage(1000);
+        await waitFor(() => !E().viewing.isViewing(v.id), 20, 1);
+        check("V10 a lethal hit ends the view as at death: the marker stays until the respawn", !E().viewing.isViewing(v.id) &&
+            v.getDynamicProperty(E().MARKER) !== undefined, v.getDynamicProperty(E().MARKER));
+        try { v.respawn(); } catch (e) { info("respawn", String(e)); }
+        await sleep(10);
+        check("V10 the respawn restores the controls and the HUD, and deletes the marker", enabled(v, "Movement") === true &&
+            hidden(v, "Hotbar") === false && v.getDynamicProperty(E().MARKER) === undefined);
     } finally {
         scriptedEnd();
         removeSims();
@@ -767,7 +897,7 @@ test("exit by command and stale answers: /vcams:exit by the viewer; a monitor br
     try {
         const v = spawnSim("vcams_cmdexit", 20, 12), g = spawnSim("vcams_guest2", 24, 12);
         await sleep(5);
-        check("chat capture works (the chat checks below are real)", proveChat(g));
+        check("chat and bottom-line capture work (the checks below are real)", proveChat(g) && proveBars(g));
         await placeOnFloor(v, CAM, 20, 14);
         const monPlaced = await placeOnFloor(v, MONITOR, 23, 14);
         const monK = monKey(OW, 23, Y, 14);
@@ -800,6 +930,10 @@ test("exit by command and stale answers: /vcams:exit by the viewer; a monitor br
         await drive(async () => M.engine.openMonitor(g, monK2), [pressAt(0)]);
         await sleep(3);
         const x4 = mon2 && E().viewing.session(g.id)?.source?.key === monK2;
+        await sleep(45); // a refresh of the bottom line (every 40 ticks)
+        const guestBar = bars.filter((b) => hasKey(b.message, "vcams.view.bar") && hasKey(b.message, "vcams.cam.name_owner")).at(-1);
+        check("Q3 a guest's bottom line names the camera's owner («Camera 1 ∙ owner ∙ 1 of 1»)", WRAP.ok && !!guestBar && json(guestBar.message).includes(v.name),
+            guestBar?.message ?? bars.slice(-3).map((b) => b.message));
         const c4 = chats.length;
         cmd("setblock 26 -60 14 air");
         await waitFor(() => !E().viewing.isViewing(g.id), 160, 5);
@@ -826,7 +960,9 @@ test("marker: a player still carrying the view marker gets exactly that restored
         r.inputPermissions.setPermissionCategory(InputPermissionCategory.Jump, true);
         // the current format: {locked, hud, touch} — exactly what we hid comes back, nothing else
         r.inputPermissions.setPermissionCategory(InputPermissionCategory.Sneak, false);
-        r.onScreenDisplay.setHudVisibility(HudVisibility.Hide, [HudElement.Hotbar, HudElement.Health, HudElement.TouchControls]);
+        // the state a view leaves behind: Hotbar hidden by us, touch controls shown for the view, Health hidden by the player
+        r.onScreenDisplay.setHudVisibility(HudVisibility.Hide, [HudElement.Hotbar, HudElement.Health]);
+        r.onScreenDisplay.setHudVisibility(HudVisibility.Reset, [HudElement.TouchControls]);
         r.setDynamicProperty(E().MARKER, JSON.stringify({ locked: ["Sneak"], hud: [HudElement.Hotbar], touch: true }));
         E().restoreMarker(r);
         check("the current marker: our lock and our HUD element come back, the touch controls are hidden again as they were",

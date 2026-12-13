@@ -133,5 +133,16 @@ export function frontCell(loc, states) {
 const INTERACTIVE = /door|trapdoor|fence_gate|button|lever|bed$|crafting_table|crafter|anvil|furnace|smoker|brewing_stand|barrel|lectern|loom|stonecutter|grindstone|smithing_table|cartography_table|enchanting_table|beacon|repeater|comparator|noteblock|note_block|jukebox|bell|cake|campfire|composter|respawn_anchor|lodestone|daylight_detector|chiseled_bookshelf|decorated_pot|flower_pot|cauldron|end_portal_frame|dragon_egg|command_block|structure_block|jigsaw|sign|vault|trial_spawner|copper_bulb|chest|shulker_box|hopper|dispenser|dropper/;
 export const isInteractiveBlock = (typeId, hasInventory) => hasInventory || INTERACTIVE.test(String(typeId).replace(/^minecraft:/, ""));
 
+/**
+ * «Faces a block»: blocks a camera sees through or past (glass, panes, bars, grates, fences, carpets, small things a ray
+ * may still hit) don't warn; full cubes whose names look like those (double slabs, the sea lantern) do.
+ */
+const SEE_THROUGH = /glass|_pane$|_bars$|grate$|fence|(^|_)chain$|lantern$|candle|^scaffolding$|carpet$|^snow_layer$|_slab$|rail$|pressure_plate$|button$|^lever$|sign$|banner$|torch$|skull$|head$|flower_pot$|^end_rod$|^lightning_rod$/;
+const FULL_LOOKALIKE = /double_slab$|^sea_lantern$/;
+export const isSeeThrough = (typeId) => {
+    const n = String(typeId).replace(/^.*:/, "");
+    return !FULL_LOOKALIKE.test(n) && SEE_THROUGH.test(n);
+};
+
 /** Horizontal distance in blocks (chunk-load decisions). */
 export const distance2d = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

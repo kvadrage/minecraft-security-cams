@@ -292,7 +292,7 @@ test("open(): the «no area» message is the engine's (our names all in use vs t
     assert.equal(EXIT_MESSAGES.noArea, "vcams.exit.no_area");
 });
 
-test("far-view limit (owner decision 10): one warning 30 s before, then the exit; far → far keeps the clock; near views have none", () => {
+test("far-view limit (owner decision 10): one warning 30 s before that stays the bottom line, then the exit; far → far keeps the clock", () => {
     assert.equal(FAR_LIMIT, 12000, "10 minutes");
     assert.equal(FAR_WARN, 600, "30 s");
     assert.equal(new Viewing().farLimit, FAR_LIMIT);
@@ -300,32 +300,67 @@ test("far-view limit (owner decision 10): one warning 30 s before, then the exit
     const t = { far: cam(400), far2: cam(480), near: cam(10, { near: true, loaded: true }) };
     openWith(v, "p", ["far", "far2", "near"], 0, { kind: "tablet" }, t.far);
     assert.equal(v.session("p").farSince, 0);
+    v.confirm("p");
     assert.deepEqual(v.timeCheck("p", 899), []);
     const w = v.timeCheck("p", 900);
     assert.deepEqual(ops(w), ["bar", "say"]);
     assert.equal(w[0].key, "vcams.view.time_warning");
-    assert.equal(w[0].notice, true);
-    assert.equal(w[0].ticks, 100, "the notice lasts until the end");
+    assert.equal(w[0].notice, undefined, "the steady line, not a notice a switch would wipe");
     assert.equal(w[1].key, "vcams.view.time_warning_chat");
     assert.deepEqual(v.timeCheck("p", 950), [], "warned once");
-    stepWith(v, "p", +1, probeOf(t), 960); // far → far: the clock keeps running
+    stepWith(v, "p", +1, probeOf(t), 960); // far → far: the clock keeps running, the line comes back once confirmed
     assert.equal(v.session("p").farSince, 0);
+    assert.equal(v.confirm("p").at(-1).key, "vcams.view.time_warning");
     const x = v.timeCheck("p", 1000);
     assert.equal(v.isViewing("p"), false);
     assert.ok(ops(x).includes("areaRemove"), "the area goes with the view");
     assert.equal(x.at(-1).key, "vcams.exit.time_limit");
     assert.equal(EXIT_MESSAGES.timeLimit, "vcams.exit.time_limit");
-    // a reopen starts a new clock; a near camera stops it; back to a far one starts it again
-    const t2 = { far: t.far, near: t.near };
+});
+
+test("far-view limit: a press with nothing to switch to keeps the warning; a connecting view gets it on confirmation", () => {
+    const v = new Viewing({ budget: 4, farLimit: 1000, farWarn: 100 });
+    openWith(v, "p", ["far"], 0, { kind: "tablet" }, cam(400));
+    assert.deepEqual(stepWith(v, "p", +1, probeOf({ far: cam(400) })).map((e) => e.key), ["vcams.view.connecting"],
+        "nothing to switch to while connecting: «Connecting…» again, not the steady line");
+    assert.deepEqual(ops(v.timeCheck("p", 900)), ["say"], "still connecting: the chat line now, the bottom line later");
+    assert.equal(v.confirm("p").at(-1).key, "vcams.view.time_warning");
+    assert.deepEqual(stepWith(v, "p", +1, probeOf({ far: cam(400) })).map((e) => e.key), ["vcams.view.time_warning"]);
+});
+
+test("far-view limit: a near camera stops and resets the clock and the warning; a reopen starts a new one", () => {
+    const v = new Viewing({ budget: 4, farLimit: 1000, farWarn: 100 });
+    const t = { far: cam(400), near: cam(10, { near: true, loaded: true }) };
     v.open("p", ["far", "near"], 0, { kind: "tablet" }, t.far, v.plan("p", t.far), 2000);
     assert.equal(v.session("p").farSince, 2000);
-    stepWith(v, "p", +1, probeOf(t2), 2500);
+    v.confirm("p");
+    assert.deepEqual(ops(v.timeCheck("p", 2900)), ["bar", "say"], "warned");
+    stepWith(v, "p", +1, probeOf(t), 2950);
     assert.equal(v.session("p").farSince, null);
-    assert.equal(v.session("p").warned, false);
+    assert.equal(v.session("p").warned, false, "the near camera resets the warning");
     assert.deepEqual(v.timeCheck("p", 99999), [], "near views have no limit");
-    stepWith(v, "p", +1, probeOf(t2), 3000);
+    stepWith(v, "p", +1, probeOf(t), 3000);
     assert.equal(v.session("p").farSince, 3000);
-    // a near view never gets a clock
+    v.confirm("p");
+    assert.deepEqual(v.timeCheck("p", 3899), []);
+    assert.deepEqual(ops(v.timeCheck("p", 3900)), ["bar", "say"], "a new far stretch is warned again");
     openWith(v, "q", ["near"], 0, { kind: "tablet" }, t.near);
-    assert.equal(v.session("q").farSince, null);
+    assert.equal(v.session("q").farSince, null, "a near view never gets a clock");
+});
+
+test("far-view limit: a viewer sharing someone's area has its own clock from its own start", () => {
+    const v = new Viewing({ budget: 4, farLimit: 1000, farWarn: 100 });
+    const far = cam(400);
+    v.open("p", ["far"], 0, { kind: "tablet" }, far, v.plan("p", far), 0);
+    const pl = v.plan("q", far);
+    assert.equal(pl.kind, "share");
+    v.open("q", ["far"], 0, { kind: "tablet" }, far, pl, 500);
+    assert.equal(v.session("q").farSince, 500);
+    assert.ok(!ops(v.timeCheck("p", 1000)).includes("areaRemove"), "p goes; q still holds the area");
+    assert.equal(v.isViewing("q"), true);
+    assert.deepEqual(v.timeCheck("q", 1499).filter((e) => e.do !== "bar" && e.do !== "say"), []);
+    const x = v.timeCheck("q", 1500);
+    assert.equal(v.isViewing("q"), false);
+    assert.ok(ops(x).includes("areaRemove"), "the last holder takes the area away");
+    assert.equal(v.pool.inUse(), 0);
 });

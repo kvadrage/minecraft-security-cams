@@ -148,8 +148,13 @@ export class Viewing {
         for (const s of this.sessions.values()) if (s.source?.kind === "monitor" && s.source.key === monKey) n++;
         return n;
     }
+    /** The steady bottom line; after the far-view warning it IS the warning (until the end, whatever is switched). */
     _bar(s) {
-        return { do: "bar", key: "vcams.view.bar", cam: s.cam, index: s.index + 1, total: s.list.length };
+        return { do: "bar", key: s.warned ? "vcams.view.time_warning" : "vcams.view.bar", cam: s.cam, index: s.index + 1, total: s.list.length };
+    }
+    /** «Connecting…» for the session's camera: shown while it is unconfirmed (the engine keeps it apart from notices). */
+    _connecting(s) {
+        return { do: "bar", key: "vcams.view.connecting", cam: s.cam, index: s.index + 1, total: s.list.length, notice: true };
     }
 
     /** Which area (if any) viewer `id` needs to watch camera p: {kind: "none"} | an AreaPool plan | null (no area free). */
@@ -178,7 +183,7 @@ export class Viewing {
         const fx = [{ do: "fade" }];
         if (confirmed) fx.push({ do: "camera", pose: p.pose, cam });
         fx.push({ do: "lock" }, { do: "hud" }, { do: "marker" });
-        fx.push(confirmed ? this._bar(s) : { do: "bar", key: "vcams.view.connecting", cam, index: index + 1, total: s.list.length, notice: true });
+        fx.push(confirmed ? this._bar(s) : this._connecting(s));
         if (source?.kind === "monitor") fx.push({ do: "screen", key: source.key, on: true });
         return fx;
     }
@@ -224,7 +229,7 @@ export class Viewing {
     step(id, c, pl, now = 0) {
         const s = this.sessions.get(id);
         if (!s) return [];
-        if (!c) return [this._bar(s)];
+        if (!c) return [s.confirmed ? this._bar(s) : this._connecting(s)]; // nothing to switch to: re-show the line
         if (!pl) {
             s.cursor = c.i;
             return [{ do: "bar", key: "vcams.view.no_signal_cam", cam: c.cam, index: c.i + 1, total: s.list.length, notice: true }];
@@ -242,14 +247,15 @@ export class Viewing {
         /** @type {Effect[]} */
         const fx = [{ do: "fade" }];
         if (s.confirmed) fx.push({ do: "camera", pose: c.p.pose, cam: c.cam }, this._bar(s));
-        else fx.push({ do: "bar", key: "vcams.view.connecting", cam: c.cam, index: c.i + 1, total: s.list.length, notice: true });
+        else fx.push(this._connecting(s));
         if (gone) fx.push({ do: "areaRemove", name: gone });
         return fx;
     }
 
     /**
      * Owner decision 10: a far view closes after farLimit ticks in a row (counted while it holds an area), with one
-     * warning farWarn ticks before — a notice on the bottom line until the end and a chat line. Near views: no limit.
+     * warning farWarn ticks before — from then on the steady bottom line is the warning (switches keep it), plus a chat
+     * line. Near views: no limit.
      */
     timeCheck(id, now) {
         const s = this.sessions.get(id);
@@ -258,10 +264,10 @@ export class Viewing {
         if (t >= this.farLimit) return this.exit(id, "timeLimit");
         if (t < this.farLimit - this.farWarn || s.warned) return [];
         s.warned = true;
-        return [
-            { do: "bar", key: "vcams.view.time_warning", cam: s.cam, index: s.index + 1, total: s.list.length, notice: true, ticks: this.farLimit - t },
-            { do: "say", key: "vcams.view.time_warning_chat" },
-        ];
+        /** @type {Effect[]} */
+        const fx = s.confirmed ? [this._bar(s)] : []; // a connecting view shows the warning once it is confirmed
+        fx.push({ do: "say", key: "vcams.view.time_warning_chat" });
+        return fx;
     }
 
     /** End the view (every exit path). alive = false: the player is dead or gone — only world effects; the marker stays. */
