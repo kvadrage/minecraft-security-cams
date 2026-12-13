@@ -153,8 +153,11 @@ async function main() {
         k0 = guest.chat.length;
         const rn = await guest.cmd(`/vcams:book ${host.name}`, 1500);
         await sleep(800);
-        check("V8 a Member's /vcams:book <another player's name>: refused by the add-on, «only operators can give it to others»",
-            guest.chatWith(k0, "vcams.book.no_rights_other").length === 1, { rn, chat: guest.chat.slice(k0).map((c) => c.message) });
+        // 1.26.13.1 refuses even a player's name from a Member (commands.generic.permission.selector) before the add-on
+        // sees it; 1.26.66.1 lets the name through and the add-on refuses it. Either way nobody gets a book.
+        const byGame = rn.ids.includes("commands.generic.permission.selector");
+        check("V8 a Member's /vcams:book <another player's name>: refused (by the game, or by the add-on: «only operators can give it to others»)",
+            !rn.ok && (byGame || guest.chatWith(k0, "vcams.book.no_rights_other").length === 1), { rn, byGame, chat: guest.chat.slice(k0).map((c) => c.message) });
         const bs = guest.findSlot("vcams:book");
         if (bs >= 0) {
             await hook("tp", { name: guest.name, loc: { x: 16.5, y: -60, z: 17.5 }, rot: { x: 40, y: 0 } });
