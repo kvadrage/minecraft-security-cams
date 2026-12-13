@@ -44,8 +44,10 @@ since() { docker logs "$C" 2>&1 | tail -n +"$1"; }
 wait_for() { # <start-line> <regex> <timeout-seconds>
   local start=$1 re=$2 t=$3
   for ((i = 0; i < t; i += 2)); do
-    since "$start" | grep -qE "$re" && return 0
-    docker ps --format '{{.Names}}' | grep -qx "$C" || { echo "container stopped" >&2; return 1; }
+    # no `grep -q` under pipefail: it exits at the first match, the writer gets SIGPIPE and the pipeline "fails" —
+    # a match early in a long container log (an earlier boot's "Server started") then never counted
+    since "$start" | grep -E "$re" >/dev/null && return 0
+    docker ps --format '{{.Names}}' | grep -x "$C" >/dev/null || { echo "container stopped" >&2; return 1; }
     sleep 2
   done
   echo "timeout waiting for: $re" >&2

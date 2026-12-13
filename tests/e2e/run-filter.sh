@@ -7,17 +7,17 @@ cd "$(dirname "$0")"
 python3 build_test_pack.py >/dev/null
 START=$(( $(docker logs vcams-bds 2>&1 | wc -l) + 1 ))
 ./bds-cmd.sh reload
-for i in $(seq 1 60); do docker logs vcams-bds 2>&1 | tail -n +"$START" | grep -q "VCAMS_E2E_LOADED" && break; sleep 1; done
+for i in $(seq 1 60); do docker logs vcams-bds 2>&1 | tail -n +"$START" | grep "VCAMS_E2E_LOADED" >/dev/null && break; sleep 1; done
 sleep 2
 for attempt in 1 2 3; do
   ./bds-cmd.sh "scriptevent vcams_test:run ${1:-}"
   for i in $(seq 1 10); do
-    docker logs vcams-bds 2>&1 | tail -n +"$START" | grep -q "Script event vcams_test:run has been sent" && break 2
+    docker logs vcams-bds 2>&1 | tail -n +"$START" | grep "Script event vcams_test:run has been sent" >/dev/null && break 2
     sleep 1
   done
 done
 for i in $(seq 1 600); do
-  docker logs vcams-bds 2>&1 | tail -n +"$START" | grep -q 'VCAMS_E2E {"done"' && break
+  docker logs vcams-bds 2>&1 | tail -n +"$START" | grep 'VCAMS_E2E {"done"' >/dev/null && break
   sleep 2
 done
 docker logs vcams-bds 2>&1 | tail -n +"$START" | grep -E "VCAMS_E2E|VCams|ERROR" \
