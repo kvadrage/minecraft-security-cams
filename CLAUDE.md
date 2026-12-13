@@ -289,6 +289,15 @@ players Members.
   bot (BDS 1.26.13.1); `cancel` leaves the block unplaced and the stack untouched (survival). With the V-Cam in hand
   `world.beforeEvents.playerInteractWithBlock` fires first (isFirstEvent true). A bot's click must target a block
   whose network id it sends (`useItemOn` defaults to stone at y −61: set stone there first; the flat world has grass).
+- **Retail walk of the V-Book (2026-12-13, 1.26.70.3, the built .mcaddon imported after deleting the old packs from
+  Storage; EN + RU):** a new creative world with cheats off gives the host the V-Book by itself (the blue icon, the
+  «Read»/«Читать» button); every page renders in the pixel font with its icons (main page, «How it works» 1–4 — long
+  pages scroll to their buttons —, recipes with letter grids, settings — labels over ~28 characters wrap onto two lines
+  inside the button —, a choice page with the check icon); a touch placement passes the V-Cam's beforeOnPlayerPlace;
+  the book tapped on grass opens the book, on the own camera its card (number, position with the dimension, mount and
+  direction); renaming through the modal form; the 20-character name in the tablet's list and on the bottom line, which
+  stays one line in EN and RU («Front door camera 01 ∙ 1 из 1 ∙ прыжок — выход, присесть — дальше»); the touch jump
+  still leaves the view with the first-half-second guard. «Save & Quit» returns to the Play screen, not the main menu.
 - **BDS 1.26.13.1 logs «[Blocks] block_definitions | … | blocks/<file>.json | Unexpected version for the loaded data»**
   for every custom block, even a minimal one with only a display name, in a fresh world (bisected 2026-12-13: format
   1.21.80–1.21.100, with or without traits/permutations/components); not on 1.21.100.7, 1.26.66.1, 1.26.70.3. The

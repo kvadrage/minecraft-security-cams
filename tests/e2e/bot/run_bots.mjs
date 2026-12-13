@@ -72,7 +72,13 @@ async function main() {
             await sleep(1500);
             const cam = seen.filter((x) => x.at >= t0 && x.n === "camera_instruction");
             const locks = seen.filter((x) => x.at >= t0 && x.n === "update_client_input_locks").map((x) => x.params?.locks?._value);
-            check("V5 picking the camera sends the free camera to this client", cam.some((x) => x.params?.instruction_set?.position), cam.map((x) => x.params));
+            // the guest's floor camera at (4, -60, 20) looking north: the eye 0.6 up, 0.4 ahead; pitch 8, yaw 180 (spike S3)
+            const near = (a, b) => Math.abs(a - b) < 1e-3;
+            const at = cam.map((x) => x.params?.instruction_set).find((s) => s?.position);
+            const rot = at?.rotation ?? {};
+            check("V5 picking the camera sends this client the free camera at the lens: (4.5, -59.4, 20.1), pitch 8, yaw 180", !!at &&
+                near(at.position.x, 4.5) && near(at.position.y, -59.4) && near(at.position.z, 20.1) && near(rot.x, 8) && near(rot.y ?? rot.z, 180),
+                cam.map((x) => x.params));
             check("V5 …locks Movement + Jump + Sneak (bits 4 + 64 + 32)", locks.includes(100), locks);
             check("V5 …and hides the HUD", seen.some((x) => x.at >= t0 && x.n === "set_hud"), seen.filter((x) => x.n === "set_hud").length);
             const v = await hook("viewing", { name: guest.name });
@@ -121,8 +127,9 @@ async function main() {
             await useItemOn(guest, { x: 6, y: -60, z: 20 }, 2, { rid: blockHash("vcams:v_monitor", { "minecraft:cardinal_direction": "north", "vcams:screen": false }) });
             const mf = await guest.nextForm();
             logForm(T3, guest.name, mf);
-            check("V6 tapping the monitor opens the list of the monitor owner's cameras", hasKey(mf?.title, "vcams.list.monitor_title") &&
-                mf?.buttons?.length === 1, { title: mf?.title, buttons: mf?.buttons });
+            check("V6 tapping the monitor opens the list of the monitor owner's cameras (the title names the owner)", hasKey(mf?.title, "vcams.list.monitor_title") &&
+                JSON.stringify(mf?.title).includes(host.name) && mf?.buttons?.length === 1 && hasKey(mf.buttons[0].text, "vcams.cam.name"),
+                { title: mf?.title, buttons: mf?.buttons });
             if (mf) guest.answer(mf, "close");
         } else check("V6 the stick arrives", false, st);
         // ── V7: the tablet on a chest lets the chest open (rule B: blocks that do something act as usual) ──
@@ -204,13 +211,24 @@ async function main() {
                 check("V8 …the name typed on a real client is stored", b.rec?.nm === "Back door", b.rec);
                 const again = await guest.nextForm(3000);
                 if (again) guest.answer(again, "close");
-            }
+            } else check("V8 the card has a Rename button", false, card?.buttons);
             await hook("tp", { name: guest.name, loc: { x: 8.5, y: -60, z: 17.5 }, rot: { x: 30, y: 0 } });
             await sleep(1500);
             await useItemOn(guest, { x: 8, y: -60, z: 20 }, 1, { rid: blockHash("vcams:v_cam", { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }) });
             bf = await guest.nextForm();
             check("V8 C2: on someone else's V-Cam a Member gets the book, not the card", hasKey(bf?.title, "V-Book"), bf?.title);
             if (bf) guest.answer(bf, "close");
+            // the tablet on a plain block (PC right-click, PS5 L2, a tap on the ground): the list
+            const tb = guest.findSlot("vcams:v_tablet");
+            if (tb >= 0) {
+                await hook("tp", { name: guest.name, loc: { x: 16.5, y: -60, z: 17.5 }, rot: { x: 40, y: 0 } });
+                await sleep(1500);
+                await selectSlot(guest, tb);
+                await useItemOn(guest, { x: 16, y: -61, z: 19 }, 1);
+                const lf = await guest.nextForm();
+                check("V8 the tablet tapped on stone opens the camera list", hasKey(lf?.title, "V-Tablet"), lf?.title);
+                if (lf) guest.answer(lf, "close");
+            } else check("V8 the tablet is in the hotbar", false, tb);
         } else check("V8 the V-Book is in the Member's hotbar", false, bs);
         // ── V9: setting 6 for a real client: the sixth V-Cam isn't placed ──
         const T6 = "bot V9: «cameras per player» = 5 stops a Member's sixth V-Cam (the block's beforeOnPlayerPlace)";

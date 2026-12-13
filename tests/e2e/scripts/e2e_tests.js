@@ -5,7 +5,7 @@
 // `#nocheats` alone runs the tests registered with { nocheats: true } (run.sh --nocheats, a cheats-off server).
 // The bot runner (tests/e2e/bot/run_bots.mjs) uses vcams_test:bot {"id":N,"op":…} → VCAMS_BOT {…}.
 // Patterns and their reasons: skill bedrock-addon-pipeline, references/pipeline.md §10–§12.
-import { world, system, GameMode, CommandPermissionLevel, Player, ScreenDisplay, Dimension, BlockTypes, ItemTypes, BlockPermutation, ItemStack, Direction, HudElement, HudVisibility, InputPermissionCategory } from "@minecraft/server";
+import { world, system, GameMode, CommandPermissionLevel, Player, ScreenDisplay, Dimension, BlockTypes, ItemTypes, BlockPermutation, ItemStack, Direction, HudElement, HudVisibility, InputPermissionCategory, Camera, InputInfo } from "@minecraft/server";
 import { camKey, monKey } from "./cams.js";
 import { ActionFormData as RealActionFormData, ModalFormData as RealModalFormData, MessageFormData as RealMessageFormData } from "@minecraft/server-ui";
 import * as gt from "@minecraft/server-gametest";
@@ -193,8 +193,8 @@ const chatWith = (from, name, key) => chats.slice(from).filter((c) => c.player =
 // the bottom line (ScreenDisplay.setActionBar: not per player — the checks slice from their own start and filter by
 // content; proven by proveBars like the chat) and the add-on's ticking-area commands (Dimension.runCommand: no probe —
 // the checks that read them need captured commands, so a broken capture fails them)
-const bars = [], areaCmds = [];
-const WRAP = { bar: undefined, cmd: undefined, ok: false };
+const bars = [], areaCmds = [], camCalls = [];
+const WRAP = { bar: undefined, cmd: undefined, cam: undefined, ok: false };
 function captureBarsAndAreas(on) {
     try {
         if (on && !WRAP.bar) {
@@ -207,13 +207,24 @@ function captureBarsAndAreas(on) {
                 try { if (String(c).startsWith("tickingarea")) areaCmds.push({ c: String(c), tick: system.currentTick }); } catch { /* */ }
                 return oc.call(this, c, ...rest);
             };
+            const os = Camera.prototype.setCamera;
+            Camera.prototype.setCamera = function (preset, opts, ...rest) {
+                try {
+                    const l = opts?.location;
+                    // where the free camera goes, and whether the block it looks from is loaded at that moment
+                    if (l) camCalls.push({ loc: l, rot: opts.rotation, tick: system.currentTick, loaded: !!dim.getBlock({ x: Math.floor(l.x), y: Math.floor(l.y), z: Math.floor(l.z) }) });
+                } catch { /* */ }
+                return os.call(this, preset, opts, ...rest);
+            };
             WRAP.bar = ob;
             WRAP.cmd = oc;
+            WRAP.cam = os;
             WRAP.ok = false;
         } else if (!on && WRAP.bar) {
             ScreenDisplay.prototype.setActionBar = WRAP.bar;
             Dimension.prototype.runCommand = WRAP.cmd;
-            WRAP.bar = WRAP.cmd = undefined;
+            if (WRAP.cam) Camera.prototype.setCamera = WRAP.cam;
+            WRAP.bar = WRAP.cmd = WRAP.cam = undefined;
         }
     } catch (e) {
         info("bar/command capture not possible", String(e));
@@ -381,7 +392,9 @@ test("blocks: a player places the camera on a wall, a floor and a ceiling, and t
             .map((e) => e.getComponent("minecraft:item")?.itemStack?.typeId).filter(Boolean);
         const drop = await waitFor(() => { const d = itemsNear(50, 22); return d.length ? d : undefined; }, 60, 5);
         info("break by a survival sim", { broke, gone: !!gone, block: dim.getBlock({ x: 50, y: Y, z: 22 })?.typeId, drop, mode: s.getGameMode() });
-        // the same block broken by /setblock … destroy (drops what a player's break would drop)
+        // the same block broken by /setblock … destroy (drops what a player's break would drop) — the first drop removed,
+        // so only this one can be found
+        cmd("kill @e[type=item]");
         dim.getBlock({ x: 52, y: Y, z: 22 }).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up" }));
         cmd("setblock 52 -60 22 air destroy");
         const drop2 = await waitFor(() => { const d = itemsNear(52, 22); return d.length ? d : undefined; }, 40, 5);
@@ -562,7 +575,8 @@ test("lists: the tablet shows your own cameras (operators: all); a monitor shows
         check("Carl (no cameras): the empty hint and one Close button", tc && hasKey(tc.body, "vcams.list.empty_own") && tc.buttons.length === 1 && hasKey(tc.buttons[0].text, "vcams.list.close"), tc);
         r = await drive(async () => M.engine.openMonitor(c, monK), []);
         const tm = r.shown[0];
-        check("Carl at Alice's monitor: Alice's camera only, the title names her", tm && hasKey(tm.title, "vcams.list.monitor_title") && tm.buttons.length === 1, tm);
+        check("Carl at Alice's monitor: Alice's camera only, the title names her", tm && hasKey(tm.title, "vcams.list.monitor_title") && tm.buttons.length === 1 &&
+            json(tm.title).includes(a.name) && hasKey(tm.buttons[0].text, "vcams.cam.name"), tm);
         check("the real server-ui builders accept every list", r.errors.length === 0, r.errors);
         // the engine paths a real client takes: a tap on the monitor, the tablet used in the air
         const f0 = forms.length;
@@ -589,7 +603,7 @@ test("view: picking a camera locks the player and hides the HUD; jump, damage an
     try {
         const v = spawnSim("vcams_viewer", 26, 2);
         await sleep(5);
-        check("chat capture works (the chat checks below are real)", proveChat(v));
+        check("chat and bottom-line capture work (the checks below are real)", proveChat(v) && proveBars(v));
         await placeOnFloor(v, CAM, 26, 4);
         await placeOnFloor(v, CAM, 30, 4);
         const k1 = camKey(OW, 26, Y, 4), k2 = camKey(OW, 30, Y, 4);
@@ -605,8 +619,12 @@ test("view: picking a camera locks the player and hides the HUD; jump, damage an
         check("V2 the HUD is hidden except the touch controls", hidden(v, "Hotbar") === true && hidden(v, "TouchControls") === false,
             { hotbar: hidden(v, "Hotbar"), touch: hidden(v, "TouchControls") });
         check("V2 the view marker records what was locked", JSON.parse(String(v.getDynamicProperty(E().MARKER) ?? "{}")).locked?.length === 3, v.getDynamicProperty(E().MARKER));
+        const lastBar = () => [...bars].reverse().find((x) => hasKey(x.message, "vcams.view.bar"))?.message;
+        const nums = (m) => (m?.with?.rawtext ?? []).slice(1).map((x) => x.text);
+        check("V2 the bottom line says «1 of 2»", JSON.stringify(nums(lastBar())) === JSON.stringify(["1", "2"]), lastBar());
         M.engine.stepView(v, +1);
         check("V2 next camera (sneak / stick)", E().viewing.session(v.id)?.cam === k2, E().viewing.session(v.id));
+        check("V2 …and the line says «2 of 2»", JSON.stringify(nums(lastBar())) === JSON.stringify(["2", "2"]), lastBar());
         M.engine.endView(v.id, "jump");
         check("V2 jump ends the view: controls, HUD and marker restored", !E().viewing.isViewing(v.id) && enabled(v, "Movement") === true &&
             enabled(v, "Sneak") === true && hidden(v, "Hotbar") === false && v.getDynamicProperty(E().MARKER) === undefined,
@@ -696,8 +714,14 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         const fk1 = camKey(OW, farLoc.x, farLoc.y, farLoc.z), fk2 = camKey(OW, far2.x, far2.y, far2.z), fk3 = camKey(OW, near1.x, near1.y, near1.z);
         M.engine.startView(a, [fk1, fk2], 0, { kind: "tablet" }, "own");
         check("F1 a far camera gets a ticking area (vcams_v1) before anything else", E().viewing.session(a.id)?.area === "vcams_v1" && pool.inUse() === 1, E().viewing.session(a.id));
+        const cam0 = camCalls.length;
         const conf = await waitFor(() => E().viewing.session(a.id)?.confirmed, 200, 5);
         check("F1 …and is confirmed once the server has the camera's chunk", !!conf, E().viewing.session(a.id));
+        await sleep(2);
+        const reveal = camCalls.slice(cam0).filter((c) => Math.abs(c.loc.x - 400.5) < 1e-6 && Math.abs(c.loc.z - 4.1) < 1e-6);
+        check("F1 …then the free camera goes to the lens (400.5, -59.4, 4.1), pitch 8, yaw 180, once, with the camera's block loaded",
+            reveal.length === 1 && Math.abs(reveal[0].loc.y - -59.4) < 1e-6 && reveal[0].rot?.x === 8 && reveal[0].rot?.y === 180 && reveal[0].loaded,
+            camCalls.slice(cam0));
         check("F1 …loaded by our area (radius 2: a chunk the test's own areas never reached)", !!await waitFor(() => dim.getBlock(ring1), 200, 5));
         M.engine.startView(b, [fk1], 0, { kind: "tablet" }, "all");
         check("F1 a second viewer of the same camera shares the area", E().viewing.session(b.id)?.area === "vcams_v1" && pool.inUse() === 1, E().viewing.session(b.id));
@@ -1160,6 +1184,7 @@ test("book: the automatic V-Book at the first spawn — once, and with a full in
         await sleep(5);
         const inv = f.getComponent("minecraft:inventory").container;
         for (let i = 0; i < inv.size; i++) inv.setItem(i, new ItemStack("minecraft:dirt", 64));
+        await sleep(45); // the spawn's own timer (40 ticks) passes with no automatic book: only the retry can deliver it
         B._.test.autoBook = true;
         const c0 = chats.length;
         B.autoGive(f);
@@ -1169,7 +1194,7 @@ test("book: the automatic V-Book at the first spawn — once, and with a full in
             chatWith(c0, f.name, "vcams.book.full_auto").length === 1 && B._.pending.has(f.id) && f.getDynamicProperty("vcams:book_given") === undefined,
             { n: books(f), pending: B._.pending.has(f.id), chat: chats.slice(c0) });
         inv.setItem(5, undefined);
-        const got = await waitFor(() => books(f) === 1, 120, 5);
+        const got = await waitFor(() => books(f) === 1, 50, 5); // one RETRY_EVERY (40 ticks) and a little
         check("a slot freed: the V-Book arrives by itself (retried every 40 ticks), with the welcome line, marked", !!got &&
             chatWith(c0, f.name, "vcams.book.welcome").length === 1 && f.getDynamicProperty("vcams:book_given") === true && !B._.pending.has(f.id));
         const h = spawnSim("vcams_bk_has", 90, 2);
@@ -1301,7 +1326,10 @@ test("settings: an operator sets each option from the book (stored as changes on
             page?.buttons?.map((b) => json(b.text).slice(0, 80)));
         const c0 = chats.length;
         for (const [id, ch] of [["farLimit", "20m"], ["farSlots", "2"], ["farCams", "off"], ["damageExit", "off"], ["monitor", "owner"], ["perPlayer", "5"]]) {
-            r = await drive(async () => M.book.openSettings(op), [press(`vcams.opt.${id}`), press(`vcams.opt.${id}.${ch}`)]);
+            r = await drive(async () => M.book.openSettings(op), [press(`vcams.opt.${id}`), press(`vcams.opt.${id}.${ch}`), press(`vcams.opt.${id}`)]);
+            const again = r.shown[3];
+            check(`${id}: after the pick its page ticks the new value, and only it`, again && again.buttons.filter((b) => b.icon === "textures/ui/check").length === 1 &&
+                hasKey(again.buttons.find((b) => b.icon === "textures/ui/check")?.text, `vcams.opt.${id}.${ch}`), again?.buttons);
             const sub = r.shown[1];
             check(`${id} → ${ch}: the choice page ticks the current value, the pick applies`, sub && sub.buttons.find((b) => hasKey(b.text, `vcams.opt.${id}.${DEFAULTS[id]}`))?.icon === "textures/ui/check" &&
                 M.engine.settings()[id] === ch && hasKey(r.shown[2]?.buttons.find((b) => hasKey(b.text, `vcams.opt.${id}`))?.text, `vcams.opt.${id}.${ch}`), { sub: sub?.buttons, now: M.engine.settings()[id] });
@@ -1309,6 +1337,7 @@ test("settings: an operator sets each option from the book (stored as changes on
         check("each change: a chat line to the operator", chatWith(c0, op.name, "vcams.settings.set").length === 6, chats.slice(c0).length);
         check("stored: one JSON world property, v1, only the six changes", JSON.stringify(stored()) === JSON.stringify({ v: 1, farLimit: "20m", farSlots: "2", farCams: "off", damageExit: "off", monitor: "owner", perPlayer: "5" }), stored());
         r = await drive(async () => M.book.openSettings(op), [press("vcams.settings.btn.reset"), (rec) => (rec.kind === "message" ? { canceled: false, selection: 0 } : undefined)]);
+        check("the Reset confirmation: button 1 cancels, button 2 resets", hasKey(r.shown[1]?.b1, "vcams.settings.reset.no") && hasKey(r.shown[1]?.b2, "vcams.settings.reset.yes"), r.shown[1]);
         check("Reset → Cancel keeps everything", M.engine.settings().perPlayer === "5");
         r = await drive(async () => M.book.openSettings(op), [press("vcams.settings.btn.reset"), confirmYes]);
         check("Reset → Reset: the defaults, stored as {v:1}", JSON.stringify(M.engine.settings()) === JSON.stringify(DEFAULTS) && JSON.stringify(stored()) === JSON.stringify({ v: 1 }), { now: M.engine.settings(), stored: stored() });
@@ -1512,6 +1541,7 @@ test("book, operators: «Status and views» lists who watches and closes a view 
         await sleep(3);
         const c0 = chats.length;
         let r = await drive(async () => M.book.openStatus(op), [pressText(v.name), confirmYes]);
+        check("the close-view confirmation: button 1 cancels, button 2 closes", hasKey(r.shown[1]?.b1, "vcams.closeview.no") && hasKey(r.shown[1]?.b2, "vcams.closeview.yes"), r.shown[1]);
         check("the status page lists the viewer; the confirmation names them; Close ends the view", hasKey(r.shown[0]?.body, "vcams.statuspage.viewers") && r.shown[1]?.kind === "message" &&
             json(r.shown[1].body).includes(v.name) && !E().viewing.isViewing(v.id) && E().test.lastExit?.reason === "command", { shown: r.shown.map((f) => f.kind), last: E().test.lastExit });
         check("…the operator is told, the viewer hears «an operator closed your view»", chatWith(c0, op.name, "vcams.closeview.done").length === 1 && chatWith(c0, v.name, "vcams.exit.released").length === 1);
@@ -1559,6 +1589,65 @@ test("book: one page at a time — a second tap while a page or a camera list is
     }
 });
 
+test("forms: a page shown while the player's screen is busy is retried, with one «close the chat» line, and then shown", async () => {
+    scriptedStart();
+    try {
+        const host = spawnSim("vcams_busy", 92, 16);
+        await sleep(5);
+        makeOperator(host);
+        proveChat(host);
+        const c0 = chats.length;
+        const r = await drive(async () => { runAs(host, "vcams:status"); }, [busy, busy, busy, busy, busy, busy, busy, press("vcams.status.ok")]);
+        check("seven busy answers, then the page: every answer used, the status page shown last", r.left === 0 && r.shown.length === 8 &&
+            hasKey(r.shown[7].title, "vcams.status.title"), { left: r.left, n: r.shown.length });
+        check("…and exactly one «close the chat» line", chatWith(c0, host.name, "vcams.form.close_chat").length === 1, chats.slice(c0));
+    } finally {
+        scriptedEnd();
+        removeSims();
+    }
+});
+
+test("view: the stick switches cameras (getMovementVector → hysteresis → next/previous); a stick held at the start waits for the centre", async () => {
+    const orig = InputInfo.prototype.getMovementVector;
+    let stick = { x: 0, y: 0 };
+    try {
+        const v = spawnSim("vcams_stick", 92, 20);
+        await sleep(5);
+        if (!v.inputInfo) {
+            check("a simulated player has inputInfo (needed to drive the stick)", false);
+            return;
+        }
+        InputInfo.prototype.getMovementVector = function () { return stick; };
+        const ks = [camFor(v, 90, 22), camFor(v, 92, 22), camFor(v, 94, 22)];
+        M.engine.startView(v, ks, 0, { kind: "tablet" }, "own");
+        await sleep(4);
+        stick = { x: -0.8, y: 0 };
+        await sleep(4);
+        check("stick right (x −0.8): the next camera", E().viewing.session(v.id)?.cam === ks[1], E().viewing.session(v.id)?.cam);
+        stick = { x: 0, y: 0 };
+        await sleep(4);
+        stick = { x: 0.8, y: 0 };
+        await sleep(4);
+        check("centre, then stick left (x +0.8): back to the previous camera", E().viewing.session(v.id)?.cam === ks[0], E().viewing.session(v.id)?.cam);
+        M.engine.endView(v.id, "jump");
+        await sleep(8);
+        stick = { x: 0.9, y: 0 };
+        M.engine.startView(v, ks, 0, { kind: "tablet" }, "own");
+        await sleep(8);
+        check("a stick already held when the view opens switches nothing", E().viewing.session(v.id)?.cam === ks[0], E().viewing.session(v.id)?.cam);
+        stick = { x: 0, y: 0 };
+        await sleep(4);
+        stick = { x: 0.9, y: 0 };
+        await sleep(4);
+        check("…until it came back to the centre: then it acts (previous = the last camera)", E().viewing.session(v.id)?.cam === ks[2], E().viewing.session(v.id)?.cam);
+        M.engine.endView(v.id, "jump");
+    } finally {
+        InputInfo.prototype.getMovementVector = orig;
+        removeSims();
+        clearCams(88, 95, 21, 23);
+    }
+});
+
 test("view: a view opened within the jump grace keeps Jump locked as ours, and its end gives it back", async () => {
     try {
         const v = spawnSim("vcams_grace", 92, 2);
@@ -1574,6 +1663,10 @@ test("view: a view opened within the jump grace keeps Jump locked as ours, and i
         check("…and the marker lists Jump as ours", JSON.parse(String(v.getDynamicProperty(E().MARKER) ?? "{}")).locked?.includes("Jump"), v.getDynamicProperty(E().MARKER));
         M.engine.endView(v.id, "command");
         check("its end gives Jump back", enabled(v, "Jump") === true);
+        M.engine.startView(v, [k], 0, { kind: "tablet" }, "own");
+        M.engine.endView(v.id, "jump");
+        await sleep(8);
+        check("a plain jump exit gives Jump back after the grace (6 ticks)", enabled(v, "Jump") === true, enabled(v, "Jump"));
     } finally {
         removeSims();
         clearCams(90, 95, 3, 5);

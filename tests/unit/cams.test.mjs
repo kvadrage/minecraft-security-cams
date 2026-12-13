@@ -103,6 +103,11 @@ test("viewPose: all 12 placements — the eye is just in front of the lens, rota
             const st = { "minecraft:block_face": face, "minecraft:cardinal_direction": card };
             const { mount, dir } = mountOf(st);
             const p = viewPose(loc, st);
+            // the verified numbers (spike S3, retail walks), not the module's own tables
+            assert.equal(p.rotation.y, { north: 180, south: 0, east: -90, west: 90 }[dir]);
+            assert.equal(p.rotation.x, { wall: 20, floor: 8, ceiling: 35 }[mount]);
+            assert.ok(p.rotation.x > 0, "pitch > 0 looks down");
+            assert.ok(Math.abs(p.location.y - (loc.y + { wall: 0.66, floor: 0.6, ceiling: 0.53 }[mount])) < 1e-9);
             assert.equal(p.rotation.y, YAW[dir]);
             assert.equal(p.rotation.x, MOUNT[mount].pitch);
             assert.ok(p.location.x > loc.x && p.location.x < loc.x + 1 && p.location.z > loc.z && p.location.z < loc.z + 1, "inside the block cell");
@@ -162,4 +167,20 @@ test("isSeeThrough: glass, panes, bars, grates, fences, carpets… don't make «
         "minecraft:double_cut_copper_slab", "minecraft:waxed_oxidized_double_cut_copper_slab",
         "minecraft:decorated_pot", "minecraft:oak_leaves", "minecraft:cobblestone_wall", "minecraft:chain_command_block",
         "minecraft:dirt"]) assert.equal(isSeeThrough(id), false, id);
+});
+
+test("isInteractiveBlock: one id per rule (bells, cakes, comparators, note blocks, daylight detectors, anchors…)", () => {
+    for (const id of ["bell", "cake", "candle_cake", "noteblock", "daylight_detector", "respawn_anchor", "unpowered_comparator", "jukebox",
+        "campfire", "composter", "lodestone", "chiseled_bookshelf", "decorated_pot", "flower_pot", "cauldron", "end_portal_frame", "dragon_egg",
+        "command_block", "structure_block", "jigsaw", "vault", "trial_spawner", "copper_bulb", "smoker", "brewing_stand", "loom", "stonecutter_block",
+        "grindstone", "smithing_table", "cartography_table", "enchanting_table", "beacon", "crafter", "dispenser", "dropper", "acacia_button"]) {
+        assert.ok(isInteractiveBlock(`minecraft:${id}`, false), id);
+    }
+});
+
+test("isSeeThrough: one id per rule (candles, plates, snow layers, skulls, heads, banners, end rods, scaffolding…)", () => {
+    for (const id of ["candle", "white_candle", "stone_pressure_plate", "snow_layer", "skeleton_skull", "player_head", "white_banner",
+        "end_rod", "scaffolding", "soul_lantern", "redstone_torch", "detector_rail", "oak_button", "lever", "oak_hanging_sign"]) {
+        assert.equal(isSeeThrough(`minecraft:${id}`), true, id);
+    }
 });

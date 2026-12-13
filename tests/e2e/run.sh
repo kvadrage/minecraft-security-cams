@@ -123,7 +123,8 @@ elif [[ $BOTS == 1 ]]; then
   echo "== real-client bots (cheats off)"
   bot/setup.sh >/dev/null
   # BOT_PROTOCOL: chosen (or refused) at the top of this script
-  node bot/run_bots.mjs >> "$LOG_OUT" 2>&1 || true
+  BOTS_RC=0
+  node bot/run_bots.mjs >> "$LOG_OUT" 2>&1 || BOTS_RC=$?
   grep -E 'VCAMS_E2E \{"done"' "$LOG_OUT" | tail -1 || true
 elif [[ $NOCHEATS == 1 ]]; then
   echo "== cheats off: the players' commands"
@@ -149,9 +150,12 @@ RENDER_OK=1
 node render_forms.mjs "$LOG_OUT" "$DATA/resource_packs/vanilla/texts" .build || RENDER_OK=0
 
 # ── report ──
-python3 - "$LOG_OUT" "$BDS_VERSION" "$LOAD_ERRORS" "$RENDER_OK" <<'EOF'
+# the phases this mode must finish (a runner that dies early must not pass with fewer checks)
+if [[ $SMOKE == 1 ]]; then MODE=smoke; elif [[ $BOTS == 1 ]]; then MODE=bots; elif [[ $NOCHEATS == 1 ]]; then MODE=nocheats; else MODE=full; fi
+python3 - "$LOG_OUT" "$BDS_VERSION" "$LOAD_ERRORS" "$RENDER_OK" "$MODE" "${BOTS_RC:-0}" <<'EOF'
 import json, re, sys
 path, version, load_errors, render_ok = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
+mode, bots_rc = sys.argv[5], int(sys.argv[6] or 0)
 checks, bad, dones = [], [], []
 for line in open(path, encoding="utf-8", errors="replace"):
     if "VCAMS_E2E {" not in line:
@@ -184,6 +188,13 @@ if load_errors.strip():
     print("Content-log errors while loading:\n" + load_errors)
 if not render_ok:
     print("Form pages: render_forms failed — missing lang keys, coloured button labels or characters outside the pixel font (see above)")
+need = {"smoke": ["smoke"], "bots": ["bots"], "nocheats": [None], "full": [None, "A", "B"]}[mode]
+phases = [d.get("phase") for d in dones]
+missing = [p or "suite" for p in need if p not in phases]
+if missing:
+    print(f"not finished: {', '.join(missing)} (no «done» line) — the runner stopped early")
+if bots_rc:
+    print(f"run_bots.mjs exited with code {bots_rc}")
 print(f"BDS {version}: {len(checks) - len(failed)}/{len(checks)} checks passed")
-sys.exit(1 if failed or load_errors.strip() or not checks or not render_ok or bad or reported != len(failed) else 0)
+sys.exit(1 if failed or load_errors.strip() or not checks or not render_ok or bad or reported != len(failed) or missing or bots_rc else 0)
 EOF

@@ -113,6 +113,12 @@ export function joystick(zone, x) {
     return { zone, action: null };
 }
 
+/**
+ * A view's first JUMP_ARM ticks ignore the jump button: a gamepad's ✕/A presses the list's button AND is jump, and a
+ * press that reaches the game as the list closes must not end the view at once (the engine asks jumpArmed()).
+ */
+export const JUMP_ARM = 10;
+
 /** Exit reasons and the chat line each one says (null = silent). */
 export const EXIT_MESSAGES = {
     jump: null, leave: null, command: "vcams.exit.released", self: null, damage: "vcams.exit.damage", death: null,
@@ -323,6 +329,12 @@ export class Viewing {
             } else s.closeAt = Math.max(s.closeAt, next);
         }
         return out;
+    }
+
+    /** Does a jump press at tick `now` end viewer `id`'s view? Not in the first JUMP_ARM ticks after the view opened. */
+    jumpArmed(id, now) {
+        const s = this.sessions.get(id);
+        return !!s && now - (s.since ?? 0) >= JUMP_ARM;
     }
 
     /** Setting 3 changed. → the ids of the far views to end (reason "farOff") when far cameras were switched off. */

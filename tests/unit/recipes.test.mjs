@@ -57,7 +57,7 @@ test("no recipe collides with a vanilla shaped recipe or with another of ours (m
         assert.ok(mine[i].g !== mine[j].g && mine[i].g !== mirror(mine[j].g), `${mine[i].id} vs ${mine[j].id}`);
     }
     if (!archive) {
-        t.diagnostic("no BDS cache with vanilla recipes (run tests/e2e/run.sh once) — vanilla collisions not checked");
+        t.skip("no BDS cache with vanilla recipes (run tests/e2e/run.sh once): vanilla collisions NOT checked");
         return;
     }
     const text = readFileSync(archive).toString("latin1");

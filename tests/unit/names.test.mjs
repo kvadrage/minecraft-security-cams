@@ -77,3 +77,14 @@ test("cleanName looks at no more than 256 characters (a modded client can send m
     assert.equal(r.error, "too_long");
     assert.equal(r.name.length, 256);
 });
+
+test("shortName at exactly the limit keeps the name; a cut that ends on a space is trimmed", () => {
+    assert.equal(shortName("x".repeat(20), 20), "x".repeat(20));
+    assert.equal(shortName("Front door left", 12), "Front door…");
+});
+
+test("cleanName maps every typographic quote and dash an iPad keyboard substitutes", () => {
+    assert.equal(cleanName("’‘‚").name, "\'\'\'");
+    assert.equal(cleanName("“”„").name, '"""');
+    assert.equal(cleanName("a–b‑c").name, "a-b-c");
+});

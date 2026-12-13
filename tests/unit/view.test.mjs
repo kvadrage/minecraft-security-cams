@@ -1,7 +1,7 @@
 // The view state machine (src/behavior_pack/scripts/view.js): area plans, the gate, confirmation, switching, exits.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AreaPool, Viewing, joystick, chunkOf, EXIT_MESSAGES, AREA_NAMES_MAX, FAR_LIMIT, FAR_WARN } from "../../src/behavior_pack/scripts/view.js";
+import { AreaPool, Viewing, joystick, chunkOf, EXIT_MESSAGES, AREA_NAMES_MAX, FAR_LIMIT, FAR_WARN, JUMP_ARM } from "../../src/behavior_pack/scripts/view.js";
 
 const OW = "minecraft:overworld";
 const ops = (fx) => fx.map((e) => e.do);
@@ -475,4 +475,90 @@ test("setting 3 off: no plan for a far camera, open says why, a switch goes past
 
 test("setting 5: the monitor owner-only exit has its own message", () => {
     assert.equal(EXIT_MESSAGES.monitorOwner, "vcams.exit.monitor_owner");
+});
+
+test("jump arm: since = the tick the view opened (kept by a switch); a jump counts from since + 10 ticks", () => {
+    assert.equal(JUMP_ARM, 10);
+    const v = new Viewing({ budget: 4 });
+    const t = { a: cam(10, { near: true, loaded: true }), b: cam(12, { near: true, loaded: true }) };
+    v.open("p", ["a", "b"], 0, { kind: "tablet" }, t.a, v.plan("p", t.a), 500);
+    assert.equal(v.session("p").since, 500);
+    stepWith(v, "p", +1, probeOf(t), 577);
+    assert.equal(v.session("p").since, 500, "a switch keeps the view's start");
+    assert.equal(v.jumpArmed("p", 509), false, "9 ticks after the start: the press that picked the camera");
+    assert.equal(v.jumpArmed("p", 510), true);
+    assert.equal(v.jumpArmed("nobody", 9999), false);
+});
+
+test("joystick thresholds are pinned: ±0.6 to act, ≤ 0.25 to centre, an unknown start needs ≤ 0.25", () => {
+    const run = (xs, zone = "center") => {
+        const acts = [];
+        for (const x of xs) { const r = joystick(zone, x); zone = r.zone; if (r.action) acts.push(r.action); }
+        return acts;
+    };
+    assert.deepEqual(run([0.65, 0.45, 0.65]), ["prev"], "0.45 is not the centre: no second action");
+    assert.deepEqual(run([0.65, 0.3, 0.65]), ["prev"], "0.3 is not the centre either");
+    assert.deepEqual(run([0.65, 0.25, 0.65]), ["prev", "prev"], "0.25 is");
+    assert.deepEqual(run([-0.55]), []);
+    assert.deepEqual(run([0.55]), []);
+    assert.deepEqual(run([-0.6]), ["next"]);
+    assert.deepEqual(run([0.6]), ["prev"]);
+    assert.equal(joystick("unknown", 0.3).zone, "unknown");
+    assert.equal(joystick("unknown", 0.25).zone, "center");
+});
+
+test("a viewer switching inside an area it shares keeps it for both; the area goes only with the last viewer", () => {
+    const v = new Viewing({ budget: 4 });
+    const t = { a: cam(400), a2: cam(401) }; // the same chunk: the same area
+    openWith(v, "p", ["a", "a2"], 0, { kind: "tablet" }, t.a);
+    openWith(v, "q", ["a"], 0, { kind: "tablet" }, t.a);
+    assert.equal(v.session("q").area, "vcams_v1");
+    const fx = stepWith(v, "p", +1, probeOf(t), 10);
+    assert.ok(!ops(fx).includes("areaRemove"), "no remove while switching inside a shared area");
+    assert.deepEqual(v.pool.holdersOf("vcams_v1").sort(), ["p", "q"]);
+    assert.ok(!ops(v.exit("p", "jump")).includes("areaRemove"), "p leaves: q still holds it");
+    assert.ok(ops(v.exit("q", "jump")).includes("areaRemove"), "q leaves last: the area goes");
+});
+
+test("a shared or kept area doesn't confirm a camera whose chunk isn't loaded yet", () => {
+    const v = new Viewing({ budget: 4 });
+    const t = { a: cam(400, { loaded: true }), b: cam(401, { loaded: false }) };
+    openWith(v, "p", ["a"], 0, { kind: "tablet" }, t.a);
+    const fx = v.open("q", ["b"], 0, { kind: "tablet" }, t.b, v.plan("q", t.b), 0);
+    assert.equal(v.plan("x", t.b).kind, "share");
+    assert.ok(!ops(fx).includes("camera"), "shared area, unloaded chunk: no camera yet");
+    assert.equal(v.session("q").confirmed, false);
+    v.open("r", ["a", "b"], 0, { kind: "tablet" }, t.a, v.plan("r", t.a), 0);
+    const sfx = stepWith(v, "r", +1, probeOf(t), 5);
+    assert.deepEqual(ops(sfx), ["fade", "bar"], "a switch to an unloaded camera: no camera effect");
+    assert.equal(sfx[1].key, "vcams.view.connecting");
+    assert.ok(ops(v.confirm("r")).includes("camera"), "confirmed later");
+});
+
+test("the bottom line's numbers: whole bar effects for open, confirm and a switch", () => {
+    const v = new Viewing({ budget: 4 });
+    const t = { c1: cam(10, { near: true, loaded: true }), c2: cam(12, { near: true, loaded: true }), far: cam(400) };
+    const open = v.open("p", ["c1", "c2"], 0, { kind: "tablet" }, t.c1, v.plan("p", t.c1), 0);
+    assert.deepEqual(open.find((e) => e.do === "bar"), { do: "bar", key: "vcams.view.bar", cam: "c1", index: 1, total: 2 });
+    const sw = stepWith(v, "p", +1, probeOf(t), 5);
+    assert.deepEqual(sw.find((e) => e.do === "bar"), { do: "bar", key: "vcams.view.bar", cam: "c2", index: 2, total: 2 });
+    const w = new Viewing({ budget: 4 });
+    const fo = w.open("q", ["far"], 0, { kind: "tablet" }, t.far, w.plan("q", t.far), 0);
+    assert.deepEqual(fo.find((e) => e.do === "bar"), { do: "bar", key: "vcams.view.connecting", cam: "far", index: 1, total: 1, notice: true });
+    assert.deepEqual(w.confirm("q").find((e) => e.do === "bar"), { do: "bar", key: "vcams.view.bar", cam: "far", index: 1, total: 1 });
+});
+
+test("setting 1 raised for an unwarned view: no effects, a later close time; a warned, connecting view says only", () => {
+    const v = new Viewing({ budget: 4, farLimit: 12000 });
+    const t = { far: cam(400), far2: cam(480) };
+    openWith(v, "p", ["far"], 0, { kind: "tablet" }, t.far);
+    const out = v.setFarLimit(24000, 3000);
+    assert.equal(out.size, 0);
+    assert.equal(v.session("p").closeAt, 24000);
+    const w = new Viewing({ budget: 4, farLimit: 1000 });
+    openWith(w, "q", ["far2"], 0, { kind: "tablet" }, t.far2);
+    w.timeCheck("q", 500); // warned (closeAt - farWarn reached), still connecting (not confirmed)
+    assert.equal(w.session("q").warned, true);
+    const o2 = w.setFarLimit(50000, 600);
+    assert.deepEqual(ops(o2.get("q")), ["say"], "no bar while connecting, only the chat line");
 });

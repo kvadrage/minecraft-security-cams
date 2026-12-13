@@ -71,16 +71,22 @@ test("item icons and block textures resolve to an atlas key (RP or vanilla)", (t
         const icon = readJson(f)["minecraft:item"]?.components?.["minecraft:icon"];
         const key = typeof icon === "string" ? icon : icon?.textures?.default ?? icon?.texture;
         if (key === undefined || ITEM_ATLAS.has(key)) continue;
+        assert.ok(!key.startsWith(`${NS}_`), `${relative(BP, f)}: our icon "${key}" is missing from the RP item atlas`);
         if (vItems) assert.ok(vItems.has(key), `${relative(BP, f)}: icon "${key}" is neither in the RP nor the vanilla item_texture.json`);
         else unknown.push(`${relative(BP, f)}: ${key}`);
     }
     for (const f of files(join(BP, "blocks"), /\.json$/)) {
-        const mi = readJson(f)["minecraft:block"]?.components?.["minecraft:material_instances"] ?? {};
-        for (const [face, inst] of Object.entries(mi)) {
-            const key = inst?.texture;
-            if (key === undefined || TERRAIN_ATLAS.has(key)) continue;
-            if (vTerrain) assert.ok(vTerrain.has(key), `${relative(BP, f)} ${face}: texture "${key}" is neither in the RP nor the vanilla terrain_texture.json`);
-            else unknown.push(`${relative(BP, f)} ${face}: ${key}`);
+        const block = readJson(f)["minecraft:block"];
+        // the block's own components and every permutation's (the monitor's lit screen is set in a permutation)
+        for (const comps of [block?.components, ...(block?.permutations ?? []).map((p) => p.components)]) {
+            const mi = comps?.["minecraft:material_instances"] ?? {};
+            for (const [face, inst] of Object.entries(mi)) {
+                const key = inst?.texture;
+                if (key === undefined || TERRAIN_ATLAS.has(key)) continue;
+                assert.ok(!key.startsWith(`${NS}_`), `${relative(BP, f)} ${face}: our texture "${key}" is missing from the RP terrain atlas`);
+                if (vTerrain) assert.ok(vTerrain.has(key), `${relative(BP, f)} ${face}: texture "${key}" is neither in the RP nor the vanilla terrain_texture.json`);
+                else unknown.push(`${relative(BP, f)} ${face}: ${key}`);
+            }
         }
     }
     if (unknown.length) t.diagnostic(`not in the RP; vanilla atlas not downloaded yet (run tests/e2e/run.sh once): ${unknown.join(", ")}`);
@@ -113,4 +119,47 @@ test("pack icons: present in both packs and the same picture", () => {
     assert.equal(present.length, 2, "pack_icon.png in both packs");
     assert.ok(readFileSync(icons[0]).equals(readFileSync(icons[1])), "the same pack_icon.png in BP and RP");
     assert.ok(statSync(icons[0]).size > 0);
+});
+
+/** A permutation condition like q.block_state('a') == 'b' && q.block_state('c') == 'd' (or a bare bool state). */
+function matches(cond, states) {
+    return cond.split("&&").every((part) => {
+        const m = part.trim().match(/^q\.block_state\('([^']+)'\)(?:\s*==\s*'([^']*)')?$/);
+        assert.ok(m, `unsupported condition: ${part}`);
+        return m[2] === undefined ? states[m[1]] === true : states[m[1]] === m[2];
+    });
+}
+
+test("the camera's permutation table: each of the 24 placements matches exactly one model, rotated to the view's yaw", () => {
+    const block = readJson(join(BP, "blocks/v_cam.json"))["minecraft:block"];
+    const ROT = { north: 0, west: 90, south: 180, east: 270 }; // checked visually (stage 0b); = 180 − the view's yaw
+    const YAW = { north: 180, south: 0, east: -90, west: 90 };
+    for (const face of ["north", "south", "east", "west", "up", "down"]) {
+        for (const card of ["north", "south", "east", "west"]) {
+            const st = { "minecraft:block_face": face, "minecraft:cardinal_direction": card };
+            const hit = block.permutations.filter((p) => matches(p.condition, st));
+            assert.equal(hit.length, 1, `${face}/${card}: ${hit.length} permutations`);
+            const mount = face === "up" ? "floor" : face === "down" ? "ceiling" : "wall";
+            const dir = mount === "wall" ? face : card;
+            assert.equal(hit[0].components["minecraft:geometry"], `geometry.vcams.v_cam_${mount}`, `${face}/${card}`);
+            const rot = hit[0].components["minecraft:transformation"].rotation;
+            assert.deepEqual(rot, [0, ROT[dir], 0], `${face}/${card}`);
+            assert.equal((((180 - YAW[dir]) % 360) + 360) % 360, ROT[dir], `${dir}: the model faces where the view looks`);
+        }
+    }
+});
+
+test("the monitor's permutations: one rotation per direction, the lit screen by its own state", () => {
+    const block = readJson(join(BP, "blocks/v_monitor.json"))["minecraft:block"];
+    const ROT = { north: 0, west: 90, south: 180, east: 270 };
+    for (const dir of Object.keys(ROT)) {
+        for (const screen of [false, true]) {
+            const st = { "minecraft:cardinal_direction": dir, "vcams:screen": screen };
+            const rots = block.permutations.filter((p) => matches(p.condition, st) && p.components["minecraft:transformation"]);
+            assert.equal(rots.length, 1, `${dir}: one rotation`);
+            assert.deepEqual(rots[0].components["minecraft:transformation"].rotation, [0, ROT[dir], 0]);
+            const lit = block.permutations.filter((p) => matches(p.condition, st) && p.components["minecraft:material_instances"]);
+            assert.equal(lit.length, screen ? 1 : 0, `${dir}/${screen}: the lit texture only when the screen is on`);
+        }
+    }
 });

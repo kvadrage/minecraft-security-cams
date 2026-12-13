@@ -41,6 +41,10 @@ Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off
   switching (300 ↔ 900 blocks: one area at a time, no content-log warning), the area removed on exit; after the review
   fixes (2026-12-12, EN): sneak + the tablet on a door opens the list (the door stays shut), a 400-block camera, far ↔
   near switching removes and re-adds the area.
+- the retail game with the built .mcaddon (2026-12-13, EN + RU): the V-Book given at the first join, every book page
+  (main, How it works 1–4, recipes, settings, a choice page), the book on grass (the book) and on the own camera (its
+  card), renaming in the modal form, the name in the list and on the bottom line (one line with 20 characters in both
+  languages), the jump exit with the first-half-second guard;
 - the retail game, the new texts (2026-12-12, RU + EN, a debug copy of the pack with a short limit): the bottom line
   with another owner's name (fits on one line on a phone), the far-view warning (chat + line), «10 минут прошли»,
   «слишком много далёких камер», «ты больше не оператор».

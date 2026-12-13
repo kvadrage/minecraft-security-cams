@@ -155,3 +155,36 @@ test("book icons: our own paths exist in the resource pack; vanilla ones are the
         else assert.ok(VERIFIED.has(p), `${name}: ${p} is not a verified vanilla path`);
     }
 });
+
+test("pinned: the ingredient names the recipe legend uses, the navigation icons, the settings icons", () => {
+    assert.deepEqual(Object.fromEntries(Object.entries(INGREDIENT).map(([id, v]) => [id, v.name])), {
+        "minecraft:iron_ingot": "item.iron_ingot.name", "minecraft:glass_pane": "tile.glass_pane.name", "minecraft:redstone": "item.redstone.name",
+        "minecraft:diamond": "item.diamond.name", "minecraft:copper_ingot": "item.copper_ingot.name",
+    });
+    assert.equal(BOOK_ICON.back, "textures/ui/arrow_left");
+    assert.equal(BOOK_ICON.next, "textures/ui/arrow_right");
+    assert.equal(BOOK_ICON.check, "textures/ui/check");
+    // checked in Mojang/bedrock-samples (2026-12-12)
+    assert.deepEqual(Object.fromEntries(OPTIONS.map((o) => [o.id, o.icon])), {
+        farLimit: "textures/items/clock_item", farSlots: "textures/items/map_filled", farCams: "textures/items/ender_eye",
+        damageExit: "textures/items/iron_sword", monitor: "textures/items/redstone_dust", perPlayer: "textures/items/iron_ingot",
+    });
+});
+
+test("pinned: the default «How it works» pages line by line", () => {
+    assert.deepEqual(howPages(defaults(), false).map((p) => p.map((l) => l.key)), [
+        ["vcams.how.cam.place", "vcams.how.cam.name", "vcams.how.cam.blocked"],
+        ["vcams.how.tablet", "vcams.how.monitor.all", "vcams.how.monitor.screen"],
+        ["vcams.how.view.controls", "vcams.how.view.damage_on", "vcams.how.view.exit_cmd"],
+        ["vcams.how.far.on", "vcams.how.far.limit", "vcams.how.far.slots", "vcams.how.far.dim"],
+    ]);
+    assert.deepEqual(troubleLines(defaults()).map((l) => l.key), ["vcams.trouble.stuck", "vcams.trouble.signal", "vcams.trouble.full",
+        "vcams.trouble.blocked", "vcams.trouble.unregistered", "vcams.trouble.cheats"]);
+});
+
+test("the card: a ceiling camera, a west-facing one, the End", () => {
+    const base = { own: true, owner: "A", n: 1, x: 0, y: 0, z: 0, dim: "minecraft:the_end", mount: "ceiling", dir: "west" };
+    const ls = cardLines(base);
+    assert.deepEqual(ls[1].args[3], { key: "dimension.dimensionName2" });
+    assert.deepEqual(ls[2], { key: "vcams.card.mount.ceiling", args: [{ key: "vcams.dir.west" }] });
+});
