@@ -60,9 +60,12 @@ export class AreaPool {
         const free = this.names().filter((n) => !used.has(n));
         const name = free.find((n) => !this.cooling(n)) ?? free[0];
         if (name) return { kind: "new", name };
+        return this.planMove(holder, held);
+    }
+    /** Re-point the holder's own area (it holds it alone) at a new centre: needs no free name and no new world slot. */
+    planMove(holder, held) {
         const own = held ? this.areas.get(held) : undefined;
-        if (own && own.refs.size === 1 && own.refs.has(holder)) return { kind: "move", name: held };
-        return null;
+        return own && own.refs.size === 1 && own.refs.has(holder) ? { kind: "move", name: held } : null;
     }
     /** Apply a plan whose command succeeded. → the name of an area to remove (the holder's old one, now unused), or null. */
     commit(holder, p, dim, cx, cz, held) {
@@ -84,10 +87,6 @@ export class AreaPool {
         if (a.refs.size > 0) return null;
         this.areas.delete(name);
         return name;
-    }
-    /** A user removed it from outside (or it was refused on re-add): forget it. */
-    drop(name) {
-        this.areas.delete(name);
     }
     holdersOf(name) {
         return [...(this.areas.get(name)?.refs ?? [])];
@@ -114,7 +113,7 @@ export function joystick(zone, x) {
 export const EXIT_MESSAGES = {
     jump: null, leave: null, command: "vcams.exit.released", self: null, damage: "vcams.exit.damage", death: null,
     respawn: null, dimension: null, gamemode: null, cameraGone: "vcams.exit.camera_gone", monitorGone: "vcams.exit.monitor_gone",
-    signalLost: "vcams.exit.signal_lost", noArea: "vcams.exit.no_area", reload: null, reopen: null,
+    signalLost: "vcams.exit.signal_lost", noArea: "vcams.exit.no_area", deop: "vcams.exit.deop", reload: null, reopen: null,
 };
 
 const UNCONFIRMED_RETRY = 100; // ticks without the chunk → re-add the area once
@@ -153,12 +152,13 @@ export class Viewing {
     }
 
     /**
-     * Start watching list[index]. `pl` = plan(id, p) whose command (if any) already succeeded; null = no area.
-     * Callers make sure the player isn't viewing yet (the engine exits first).
+     * Start watching list[index]. `pl` = plan(id, p) whose command (if any) already succeeded; null = no area, and
+     * `noArea` says why (the world refused it, or all our names are in use). Callers make sure the player isn't
+     * viewing yet.
      */
-    open(id, list, index, source, p, pl, now = 0) {
+    open(id, list, index, source, p, pl, now = 0, noArea = "vcams.exit.no_area") {
         if (!p?.exists) return [{ do: "say", key: "vcams.exit.camera_gone" }];
-        if (!pl) return [{ do: "say", key: "vcams.exit.no_area" }];
+        if (!pl) return [{ do: "say", key: noArea }];
         const cam = list[index];
         if (pl.kind !== "none") this.pool.commit(id, pl, p.dim, p.cx, p.cz, null);
         const confirmed = quick(pl) && !!p.loaded;
@@ -199,8 +199,9 @@ export class Viewing {
         const s = this.sessions.get(id);
         if (!s) return null;
         const n = s.list.length;
-        const base = s.cursor ?? s.index; // after a «no signal» the next press goes past that camera
-        for (let k = 1; k < n; k++) {
+        // after a «no signal» the next press goes past that camera, and comes back to it when no other one is left
+        const base = s.cursor ?? s.index;
+        for (let k = 1; k <= n; k++) {
             const i = (((base + dir * k) % n) + n) % n;
             if (i === s.index) continue;
             const p = probe(s.list[i]);

@@ -13,11 +13,14 @@ Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off
   state, placement on a wall/floor/ceiling, pistons can't move them, breaking drops the item, registry (owner,
   numbers, unregister on break / `/setblock`), lists (own / operator / monitor), the view (locks, HUD, marker), every
   exit path (jump, damage, death, dimension, game mode, camera gone, `/vcams:release`), far cameras' ticking areas,
-  marker restore (kept through death, restored at the respawn), the registry and the removal of leftover areas after
-  a restart; `/vcams:exit` for anyone; the tablet on doors/containers (rule B) and an operator's «All cameras» button;
-  a monitor broken while its list is open; a refused or full area pool = no view;
+  marker restore (kept through death, restored at the respawn with the HUD; hidden touch controls), the registry and
+  the removal of leftover areas (also beyond the budget, in two dimensions) after a restart; `/vcams:exit`
+  (script-run); an operator's «All cameras» button; a de-opped operator's view ends; a monitor removed under its
+  viewer, or broken while its list is open; a full pool / a full world = no view, with the right message; deferred
+  area adds; a switch in a full world moves the viewer's own area; a viewer who leaves takes the area away; the
+  «faces a block» warning (stone yes; grass, glass, carpet no);
 - real-client bots (cheats off, Members): the tablet's real form, the view packets, the damage exit, a real monitor
-  tap, a Member's `/vcams:list` refused;
+  tap, a Member's `/vcams:list` refused, a Member typing `/vcams:exit`, the tablet on a chest opens the chest;
 - the retail game 1.26.70.3 on Android (emulator, touch), English and Russian: placement by touch, the tablet's
   «Watch/Смотреть» button, the list, the view and its actionbar, sneak / joystick switching, jump exit, the monitor's
   list and screen, a far camera (fade, area added and removed), the damage exit; after the v2 rework (2026-12-12): the

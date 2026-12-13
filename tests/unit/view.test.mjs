@@ -180,3 +180,114 @@ test("forget: a camera unregistered elsewhere leaves the other sessions' lists w
     assert.equal(v.session("p").index, 1);
     assert.equal(v.session("p").cam, "c");
 });
+
+test("AreaPool: coverage is ≤ 1 chunk on both axes and in the same dimension; 2 chunks away is not covered", () => {
+    const p = new AreaPool(4);
+    p.commit("a", { kind: "new", name: "vcams_v1" }, OW, 10, 10, null);
+    for (const [cx, cz] of [[9, 9], [11, 11], [10, 11], [11, 9], [9, 10]]) assert.equal(p.covering(OW, cx, cz), "vcams_v1", `${cx},${cz}`);
+    for (const [cx, cz] of [[12, 10], [10, 12], [8, 10], [10, 8], [12, 12]]) assert.equal(p.covering(OW, cx, cz), null, `${cx},${cz}`);
+    assert.equal(p.covering("minecraft:nether", 10, 10), null);
+});
+
+test("AreaPool.planMove: only the sole holder may move its own area", () => {
+    const p = new AreaPool(1);
+    p.commit("a", { kind: "new", name: "vcams_v1" }, OW, 10, 0, null);
+    assert.deepEqual(p.planMove("a", "vcams_v1"), { kind: "move", name: "vcams_v1" });
+    assert.equal(p.planMove("a", null), null, "holds nothing");
+    assert.equal(p.planMove("b", "vcams_v1"), null, "not b's");
+    p.commit("b", { kind: "share", name: "vcams_v1" }, OW, 10, 0, null);
+    assert.equal(p.planMove("a", "vcams_v1"), null, "shared: can't move it");
+});
+
+test("switch with a full pool: the viewer's own area moves to the new far camera (one name, new centre, nothing removed)", () => {
+    const v = new Viewing({ budget: 1 });
+    const t = { a: cam(100), b: cam(400) };
+    openWith(v, "p", ["a", "b"], 0, { kind: "tablet" }, t.a);
+    assert.equal(v.session("p").area, "vcams_v1");
+    const fx = stepWith(v, "p", +1, probeOf(t), 50);
+    const s = v.session("p");
+    assert.equal(s.cam, "b");
+    assert.equal(s.area, "vcams_v1");
+    assert.equal(s.confirmed, false, "a moved area must load first");
+    assert.deepEqual(ops(fx), ["fade", "bar"], "no areaRemove: the same name moved");
+    assert.equal(fx[1].key, "vcams.view.connecting");
+    assert.deepEqual([...v.pool.areas.get("vcams_v1").refs], ["p"]);
+    assert.equal(v.pool.areas.get("vcams_v1").cx, chunkOf(400), "the pool records the new centre");
+    assert.equal(v.pool.inUse(), 1);
+});
+
+test("switch from a far camera to a near loaded one releases the area", () => {
+    const v = new Viewing({ budget: 4 });
+    const t = { far: cam(400), near: cam(10, { near: true, loaded: true }) };
+    openWith(v, "p", ["far", "near"], 0, { kind: "tablet" }, t.far);
+    const fx = stepWith(v, "p", +1, probeOf(t), 10);
+    assert.equal(v.session("p").area, null);
+    assert.equal(v.session("p").confirmed, true);
+    assert.deepEqual(ops(fx), ["fade", "camera", "bar", "areaRemove"]);
+    assert.equal(fx.at(-1).name, "vcams_v1");
+    assert.equal(v.pool.inUse(), 0);
+});
+
+test("a switch resets the session to the new camera; confirm() shows that camera once, with a reveal fade", () => {
+    const v = new Viewing({ budget: 4 });
+    const t = { a: cam(400), b: cam(480) };
+    openWith(v, "p", ["a", "b"], 0, { kind: "tablet" }, t.a);
+    v.session("p").retried = true; // as if the first camera's area had been re-added
+    stepWith(v, "p", +1, probeOf(t), 77);
+    const s = v.session("p");
+    assert.equal(s.index, 1);
+    assert.equal(s.cam, "b");
+    assert.deepEqual(s.pose, t.b.pose);
+    assert.equal(s.retried, false);
+    assert.equal(s.waitFrom, 77);
+    assert.equal(s.confirmed, false);
+    assert.equal(s.since, 0, "since = when the view opened (the jump grace), not reset by a switch");
+    assert.deepEqual(ops(v.waiting("p", 77 + 99)), ["fade"], "the wait counts from the switch: no early re-add");
+    assert.deepEqual(ops(v.waiting("p", 77 + 100)), ["areaReadd", "fade"]);
+    const fx = v.confirm("p");
+    assert.deepEqual(ops(fx), ["camera", "fade", "bar"]);
+    assert.deepEqual(fx[0].pose, t.b.pose);
+    assert.equal(fx[0].cam, "b");
+    assert.equal(fx[1].reveal, true);
+    assert.equal(fx[2].key, "vcams.view.bar");
+    assert.equal(fx[2].index, 2);
+    assert.deepEqual(v.confirm("p"), [], "only once");
+    assert.deepEqual(v.waiting("p", 500), [], "a confirmed session doesn't wait");
+});
+
+test("after «no signal» in a two-camera list, the next press tries that camera again", () => {
+    const v = new Viewing({ budget: 0 }); // no area names at all: a far camera is always «no signal»
+    const t = { a: cam(10, { near: true, loaded: true }), b: cam(400) };
+    openWith(v, "p", ["a", "b"], 0, { kind: "tablet" }, t.a);
+    let fx = stepWith(v, "p", +1, probeOf(t));
+    assert.equal(fx[0].key, "vcams.view.no_signal_cam");
+    assert.equal(v.session("p").cam, "a");
+    assert.equal(v.candidate("p", +1, probeOf(t))?.cam, "b", "the only other camera is tried again, not skipped for ever");
+    assert.equal(v.candidate("p", -1, probeOf(t))?.cam, "b");
+    t.b = cam(400, { near: true, loaded: true }); // reachable now
+    fx = stepWith(v, "p", +1, probeOf(t));
+    assert.equal(v.session("p").cam, "b");
+    assert.equal(v.session("p").cursor, undefined, "a successful switch clears the cursor");
+});
+
+test("viewersOfCamera / viewersFromMonitor find whom a broken block affects", () => {
+    const v = new Viewing({ budget: 4 });
+    const near = (x) => cam(x, { near: true, loaded: true });
+    openWith(v, "p1", ["a", "b"], 0, { kind: "monitor", key: "m1" }, near(1));
+    openWith(v, "p2", ["a"], 0, { kind: "tablet" }, near(1));
+    openWith(v, "p3", ["b"], 0, { kind: "monitor", key: "m2" }, near(2));
+    assert.deepEqual(v.viewersOfCamera("a").sort(), ["p1", "p2"]);
+    assert.deepEqual(v.viewersOfCamera("b"), ["p3"]);
+    assert.deepEqual(v.viewersFromMonitor("m1"), ["p1"]);
+    assert.deepEqual(v.viewersFromMonitor("m2"), ["p3"]);
+    assert.deepEqual(v.viewersFromMonitor("m3"), []);
+});
+
+test("open(): the «no area» message is the engine's (our names all in use vs the world refused); de-op says why", () => {
+    const v = new Viewing({ budget: 4 });
+    assert.deepEqual(v.open("p", ["x"], 0, { kind: "tablet" }, cam(400), null, 0, "vcams.exit.pool_full"), [{ do: "say", key: "vcams.exit.pool_full" }]);
+    assert.deepEqual(v.open("p", ["x"], 0, { kind: "tablet" }, cam(400), null, 0), [{ do: "say", key: "vcams.exit.no_area" }]);
+    assert.equal(v.isViewing("p"), false);
+    assert.equal(EXIT_MESSAGES.deop, "vcams.exit.deop");
+    assert.equal(EXIT_MESSAGES.noArea, "vcams.exit.no_area");
+});

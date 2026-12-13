@@ -44,4 +44,6 @@ vcams.list.page=Page %s of %s
 vcams.list.more=More cameras »
 vcams.exit.no_area=No signal: the world's ticking areas are all taken. Try again later.
 vcams.exit.signal_lost=Signal lost: the camera's area didn't load.
+vcams.exit.pool_full=No signal: too many far cameras are being watched right now. Try again later.
+vcams.exit.deop=You are no longer an operator, so the view is closed.
 vcams.cmd.not_viewing_self=You aren't watching a camera.

@@ -78,6 +78,26 @@ async function main() {
                 after.map((x) => [x.n, x.params?.clear ?? x.params?.locks?._value]));
             const r5 = await guest.cmd("/vcams:list");
             check("V5 the engine refuses a Member's /vcams:list", !r5.ok && r5.ids.includes("commands.generic.error.permissions"), r5.ids);
+            // the way out that needs no button: a Member types /vcams:exit (cheats off) while watching
+            await useItem(guest);
+            const tf2 = await guest.nextForm();
+            if (tf2) guest.answer(tf2, 0);
+            await sleep(1500);
+            const before = await hook("viewing", { name: guest.name });
+            const t2 = Date.now();
+            const rx = await guest.cmd("/vcams:exit");
+            await sleep(1500);
+            const after2 = await hook("viewing", { name: guest.name });
+            // a custom command that succeeds without a message sends no command_output: judge it by what it does
+            const cleared = seen.some((x) => x.at >= t2 && x.n === "camera_instruction" && x.params?.clear);
+            check("V5 a Member types /vcams:exit (cheats off): not refused, the view ends and the camera is cleared", before.viewing === true &&
+                !rx.ids.includes("commands.generic.error.permissions") && after2.viewing === false && cleared,
+                { before: before.viewing, rx, after: after2.viewing, cleared });
+            const k0 = guest.chat.length;
+            const ry = await guest.cmd("/vcams:exit");
+            await sleep(800);
+            check("V5 …typed again with no view, it says «you are not watching a camera»", !ry.ids.includes("commands.generic.error.permissions") &&
+                guest.chat.slice(k0).some((c) => hasKey(c.message, "vcams.cmd.not_viewing_self")), { ry, chat: guest.chat.slice(k0).map((c) => c.message) });
         }
         // ── V6: a Member taps the host's monitor as a real client → the host's cameras ──
         const T3 = "bot V6: a Member taps the host's monitor (a real client) and gets the host's cameras";
@@ -97,6 +117,21 @@ async function main() {
                 mf?.buttons?.length === 1, { title: mf?.title, buttons: mf?.buttons });
             if (mf) guest.answer(mf, "close");
         } else check("V6 the stick arrives", false, st);
+        // ── V7: the tablet on a chest lets the chest open (rule B: blocks that do something act as usual) ──
+        const T4 = "bot V7: a Member's tablet on a chest opens the chest, not the camera list";
+        setTest(T4);
+        await hook("chest", { loc: { x: 12, y: -60, z: 20 } });
+        const tab = guest.findSlot("vcams:v_tablet");
+        if (tab >= 0) {
+            await hook("tp", { name: guest.name, loc: { x: 12.5, y: -60, z: 17.5 }, rot: { x: 30, y: 0 } }); // 2.5 blocks north of the chest
+            await sleep(1500);
+            await selectSlot(guest, tab);
+            const n0 = guest.containers.length;
+            await useItemOn(guest, { x: 12, y: -60, z: 20 }, 2);
+            const noList = await guest.noForm(2000);
+            check("V7 the chest opens (container_open) and no camera list appears", guest.containers.length > n0 && noList,
+                { opened: guest.containers.length - n0, noList });
+        } else check("V7 the tablet is still in the hotbar", false, tab);
         await hook("cleanup");
     } catch (e) {
         check("no exception", false, `${e}\n${e?.stack ?? ""}`);

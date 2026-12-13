@@ -117,7 +117,9 @@ The authoritative description is `docs/v0.1-SPEC.md` §3–§4 (with the exit-pa
   refused → no view), the camera set only once the chunk is
   loaded (short black fades meanwhile; 100 ticks → re-add, 200 → «сигнал потерян»). Actionbar: a steady line + notices.
   A just-removed area name is avoided; when it can't be (a move, a re-add), its add runs 2 ticks later, is cancelled
-  if the area was removed meanwhile, and a late refusal ends the waiting views («нет зоны»).
+  if the area was removed meanwhile, and a late refusal ends the waiting views («нет зоны»). A switch the world has no
+  slot for moves the viewer's own area; a re-add goes to the area's own place, once per area. The bottom line names
+  the owner of someone else's camera.
 
 Patterns that worked (§4): logic in pure modules
 with no Minecraft imports + unit tests; before-events and command callbacks are read-only → writes, `form.show`,
@@ -175,9 +177,10 @@ players Members.
   (Released 3 ticks later), sneak fires Pressed + Released in one tick; the exit works within 1 tick; the joystick
   doesn't move the player; dragging doesn't rotate a free camera. Hiding `TouchControls` too removes the jump/sneak
   buttons → no way out on touch → always keep TouchControls.
-- **Retail:** the camera view, the input locks and the hidden HUD survive death + respawn → clear them on death.
-  After a server restart + rejoin the locks/HUD were back to normal (bots); a rejoin within one server run is
-  unverified → reset camera/locks/HUD on every spawn anyway.
+- **Retail:** the camera view, the input locks and the hidden HUD survive death + respawn → the engine ends the view
+  at death (world effects only) and keeps the marker; the next spawn restores exactly what the marker lists — never a
+  blind unlock (another add-on's or an operator's locks stay). After a server restart + rejoin the locks/HUD were back
+  to normal (bots); a rejoin within one server run too (retail, below).
 - Chunks: on `setCamera` the server re-centres the chunk publisher on the camera (`network_chunk_publisher_update`
   with the camera's coordinates) and sends the chunks around it that are loaded — it loads none for a camera.
   Retail with render distance 7: a camera up to ~80 blocks from the player shows the world, 96+ only sky. Scripts see
@@ -214,9 +217,10 @@ players Members.
   `playerDimensionChange` → the engine also compares the viewer's dimension with the camera's every 10 ticks.
 - **BDS refuses `tickingarea add` of a name removed in the same tick** (retail walk, BDS 1.26.70.3, 2026-12-12: a
   far-to-far switch lost both areas) → prefer a free name; re-add a just-removed name 2 ticks later.
-- Retail: an **empty-hand tap on the monitor** fires `playerInteractWithBlock` (S3); the tablet on a door opens the
-  door, on grass the list (rule B); `adb shell input keyevent` (SPACE, W) does NOT reach the game on this AVD → the
-  keyboard/gamepad exit is for the tester; `/vcams:exit` and the `getButtonState(Jump)` fallback cover it.
+- Retail: an **empty-hand tap on the monitor** fires `playerInteractWithBlock` (critique spike C3, spec §10); the
+  tablet on a door opens the door, on grass the list (rule B); `adb shell input keyevent` (SPACE, W) does NOT reach the
+  game on this AVD → the keyboard/gamepad exit is for the tester. `/vcams:exit` is the proven way out without a button
+  (bots: a Member types it, cheats off); the `getButtonState(Jump)` fallback is unverified (nothing has needed it).
 - Setting the camera only after the chunk is loaded removes the content-log WARN «Placing the camera outside a loaded
   and ticking chunk is not supported».
 - `system.runInterval(fn, 2)` + `system.currentTick % 10 === 0` never fires when the interval started on an odd tick
@@ -237,7 +241,9 @@ players Members.
   `run.sh` (see `docs/agents/PROTOCOL.md`); this project's containers are `vcams-bds` (bots on UDP
   19148 — Prank Chest owns 19140) and `vcams-play` (TCP+UDP 19132, the same as Prank Chest's LAN server: stop
   one before starting the other); the client-emu AVD (emulator-5570) and scene port 19155 are one session at a time
-  (lock `/tmp/bedrock-locks/emulator-5570`).
+  (lock `/tmp/bedrock-locks/emulator-5570`; other add-ons' sessions use it too). Take a lock as `mkdir <lock> && …`,
+  never `mkdir <lock>; …` — a held lock must stop the start (2026-12-12: a `;` started a V-Cams scene on 19155 right
+  after another session had locked the emulator).
 - Never edit `tests/e2e/run.sh` / `tools/playtest/start.sh` while they run (bash reads them as it goes).
 - Run order before telling the owner something works: unit + typecheck → full E2E on the played versions →
   `--smoke` → `--nocheats` → `--bots` → the rendering client walk (both languages) → the beta tester.

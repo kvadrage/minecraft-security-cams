@@ -101,8 +101,9 @@ test("viewPose: all 12 placements — the eye is just in front of the lens, rota
 test("visibleCameras: one person's cameras by number even after a gamertag change; owner names group only others in 'all'", () => {
     const steve = { id: "1", name: "SteveNew", dim: OW };
     const cams = [
-        { key: camKey(OW, 0, 0, 0), rec: { o: "1", on: "SteveOld", n: 2 } },
-        { key: camKey(OW, 1, 0, 0), rec: { o: "1", on: "SteveNew", n: 1 } },
+        // renamed: the newer name sorts first alphabetically but holds the middle number (a name sort would say 2, 1, 3)
+        { key: camKey(OW, 0, 0, 0), rec: { o: "1", on: "SteveOld", n: 1 } },
+        { key: camKey(OW, 1, 0, 0), rec: { o: "1", on: "SteveNew", n: 2 } },
         { key: camKey(OW, 2, 0, 0), rec: { o: "1", on: "SteveOld", n: 3 } },
         { key: camKey(OW, 3, 0, 0), rec: { o: "9", on: "Bob", n: 1 } },
         { key: camKey(OW, 4, 0, 0), rec: { o: "8", on: "Alex", n: 1 } },

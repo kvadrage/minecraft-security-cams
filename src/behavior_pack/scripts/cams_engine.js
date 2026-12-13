@@ -17,7 +17,10 @@ const MARKER = "vcams:view"; // player property: what we changed while viewing (
 const LOCKS = ["Movement", "Jump", "Sneak"];
 const NEAR = 32; // blocks: a camera this close whose chunk is loaded needs no ticking area
 const AREA_RADIUS = 2; // chunks (F9)
-const JOY = 2, VIEW_CHECK = 10, BAR_REFRESH = 40, TAP_GAP = 10, JUMP_GRACE = 6, NOTICE_TICKS = 60;
+const JOY = 2, VIEW_CHECK = 10, BAR_REFRESH = 40, TAP_GAP = 10, JUMP_GRACE = 6, NOTICE_TICKS = 60, READD_GAP = 100;
+// what a camera may face without the «faces a block» warning (the id without its namespace): see-through or thin
+// blocks a ray may still hit
+const SEE_THROUGH = /glass|_pane$|^iron_bars$|fence|(^|_)chain$|lantern$|candle|^scaffolding$|carpet$|^snow_layer$|_slab$|rail$|pressure_plate$|button$|^lever$|sign$|banner$|torch$|skull$|head$|pot$|^end_rod$|^lightning_rod$/;
 const POLL_EVERY = 40; // every registered block is looked at about once per POLL_EVERY ticks (a cursor spreads the work)
 const PAGE = 20; // cameras per list page
 const ICON = "textures/items/vcams/v_cam";
@@ -35,6 +38,8 @@ export function createEngine(ctx) {
     const areaDim = new Map(); // area name → dimension id
     const removedAt = new Map(); // area name → tick it was removed: BDS refuses to re-add a name in the same tick
     const pendingAdd = new Map(); // area name → token of its deferred add (a removal or a newer add cancels it)
+    const areaAt = new Map(); // area name → {dim, x, y, z}: the camera it was last added around (re-adds go there)
+    const readdAt = new Map(); // area name → tick of its last re-add: one per area, however many viewers wait
     let addTokens = 0;
     /** A name removed in this or the previous tick: its add must wait (and the pool prefers another free name). */
     const cooling = (name) => system.currentTick - (removedAt.get(name) ?? -99) <= 1;
@@ -80,9 +85,7 @@ export function createEngine(ctx) {
             cams.set(key, rec);
             world.setDynamicProperty(key, encodeCam(rec));
             safe(() => player.sendMessage(tr(`${NS}.cam.placed`, tr(`${NS}.cam.name`, String(rec.n)))));
-            // a camera facing a solid block would only show that block's face
-            const front = safe(() => block.dimension.getBlock(frontCell(block.location, st)));
-            if (front && !front.isAir && !front.isLiquid) safe(() => player.sendMessage(tr(`${NS}.cam.blocked`)));
+            if (safe(() => facesBlock(block, st))) safe(() => player.sendMessage(tr(`${NS}.cam.blocked`)));
         } else if (block.typeId === MON) {
             const key = monKey(d, x, y, z);
             const rec = { o: String(player.id), on: player.name };
@@ -90,6 +93,20 @@ export function createEngine(ctx) {
             world.setDynamicProperty(key, encodeMon(rec));
             safe(() => player.sendMessage(tr(`${NS}.monitor.placed`)));
         }
+    }
+    /**
+     * Does a new camera face something that hides the view? A ray from its eye toward the front cell (1 block, passable
+     * blocks such as grass, flowers and torches skipped) hits a block that isn't see-through (glass, panes, carpets…).
+     */
+    function facesBlock(block, st) {
+        const fc = frontCell(block.location, st);
+        const front = block.dimension.getBlock(fc);
+        if (!front || front.isAir || front.isLiquid) return false;
+        const eye = viewPose(block.location, st).location;
+        const dir = { x: fc.x - block.location.x, y: 0, z: fc.z - block.location.z };
+        // the eye is still inside our own block's cell: cameras are skipped by type
+        const hit = block.dimension.getBlockFromRay(eye, dir, { includePassableBlocks: false, includeLiquidBlocks: false, maxDistance: 1, excludeTypes: [CAM] });
+        return !!hit && !SEE_THROUGH.test(hit.block.typeId.replace(/^.*:/, ""));
     }
     function unregister(key) {
         if (key.startsWith(CAM_PREFIX)) {
@@ -133,7 +150,12 @@ export function createEngine(ctx) {
             };
         };
     }
-    const camName = (key) => tr(`${NS}.cam.name`, String(cams.get(key)?.n ?? "?"));
+    /** «Camera N», and «Camera N ∙ owner» for someone else's camera (a monitor's guest, an operator's «All cameras»). */
+    const camName = (key, viewer) => {
+        const rec = cams.get(key);
+        const name = tr(`${NS}.cam.name`, String(rec?.n ?? "?"));
+        return rec && viewer && !owns(viewer, rec) ? tr(`${NS}.cam.name_owner`, name, rec.on) : name;
+    };
     /**
      * Add our area `name` around camera `cam`. A name removed in this or the previous tick can't be added again at once
      * (BDS refuses it — seen on retail 1.26.70.3 when an area moved between far cameras): then the add runs 2 ticks
@@ -141,18 +163,18 @@ export function createEngine(ctx) {
      * a late refusal ends the views that wait for it («no area»). → false only when an immediate add was refused
      * (the world's ticking areas are full…).
      */
-    function addArea(name, cam) {
-        const k = parseKey(cam);
+    function addArea(name, at) {
         const add = () => {
-            const ok = cmdOk(k.dim, `tickingarea add circle ${k.x} ${k.y} ${k.z} ${AREA_RADIUS} ${name} false`);
-            if (ok) areaDim.set(name, k.dim);
+            const ok = cmdOk(at.dim, `tickingarea add circle ${at.x} ${at.y} ${at.z} ${AREA_RADIUS} ${name} false`);
+            if (ok) areaDim.set(name, at.dim);
             else ctx.log(`tickingarea add ${name} refused (the world's ticking areas are full?)`);
             return ok;
         };
+        areaAt.set(name, at);
         if (!cooling(name)) return add();
         const token = ++addTokens;
         pendingAdd.set(name, token);
-        areaDim.set(name, k.dim);
+        areaDim.set(name, at.dim);
         system.runTimeout(() => safe(() => {
             if (pendingAdd.get(name) !== token) return;
             pendingAdd.delete(name);
@@ -164,10 +186,10 @@ export function createEngine(ctx) {
     /** Run the area command a plan needs; false = refused: the plan isn't used (the area is a gate). */
     function areaCommand(pl, cam) {
         if (!pl || pl.kind === "none" || pl.kind === "keep" || pl.kind === "share") return true;
-        if (pl.kind === "move") removeArea(pl.name);
-        const ok = addArea(pl.name, cam);
-        if (!ok && pl.kind === "move") { viewing.pool.drop(pl.name); areaDim.delete(pl.name); }
-        return ok;
+        const at = parseKey(cam);
+        if (!at) return false;
+        if (pl.kind === "move") removeArea(pl.name); // the add of the same name then waits 2 ticks (always succeeds here)
+        return addArea(pl.name, at);
     }
     /** Carry out view.js effects, in order, each on its own (a failing one never skips the rest). */
     function run(player, id, effects, reason) {
@@ -201,7 +223,7 @@ export function createEngine(ctx) {
                     }
                     case "marker": player.setDynamicProperty(MARKER, JSON.stringify({ locked: st.locked, hud: st.hud, touch: st.touch })); break;
                     case "bar": {
-                        const msg = tr(e.key, camName(e.cam), String(e.index), String(e.total));
+                        const msg = tr(e.key, camName(e.cam, player), String(e.index), String(e.total));
                         if (e.notice) st.notice = { msg, until: e.key === `${NS}.view.connecting` ? Infinity : system.currentTick + NOTICE_TICKS };
                         else { st.bar = msg; st.notice = undefined; }
                         player.onScreenDisplay.setActionBar(msg);
@@ -209,7 +231,15 @@ export function createEngine(ctx) {
                     }
                     case "screen": setScreen(e.key, e.on); break;
                     case "areaRemove": removeArea(e.name); break;
-                    case "areaReadd": removeArea(e.name); addArea(e.name, e.cam); break; // the add waits 2 ticks
+                    case "areaReadd": {
+                        // one re-add per area, at the place it was added for (viewers sharing it wait together)
+                        if (system.currentTick - (readdAt.get(e.name) ?? -1e9) < READD_GAP) break;
+                        readdAt.set(e.name, system.currentTick);
+                        const at = areaAt.get(e.name) ?? parseKey(e.cam);
+                        removeArea(e.name);
+                        if (at) addArea(e.name, at); // a name removed in this tick: the add waits 2 ticks
+                        break;
+                    }
                     case "clear": player.camera.clear(); break;
                     case "unlock":
                         for (const c of st?.locked ?? []) {
@@ -262,9 +292,10 @@ export function createEngine(ctx) {
         }
         const p = probe(player, scope)(list[index]);
         let pl = p?.exists ? viewing.plan(id, p) : null;
-        if (pl && !areaCommand(pl, list[index])) pl = null;
+        let noArea = `${NS}.exit.pool_full`; // all our area names are in use
+        if (pl && !areaCommand(pl, list[index])) { pl = null; noArea = `${NS}.exit.no_area`; } // the world refused it
         live.set(id, { player, locked: [], hud: [], touch: false, zone: "unknown", bar: undefined, notice: undefined, scope });
-        run(player, id, viewing.open(id, list, index, source, p, pl, system.currentTick));
+        run(player, id, viewing.open(id, list, index, source, p, pl, system.currentTick, noArea));
         if (!viewing.isViewing(id)) live.delete(id);
     }
     function stepView(player, dir) {
@@ -273,7 +304,11 @@ export function createEngine(ctx) {
         if (!viewing.isViewing(id) || !st) return;
         const c = viewing.candidate(id, dir, probe(player, st.scope));
         let pl = c ? viewing.plan(id, c.p) : null;
-        if (c && pl && !areaCommand(pl, c.cam)) pl = null;
+        if (c && pl && !areaCommand(pl, c.cam)) {
+            // the world has no slot for a new area: a viewer holding one alone moves it instead (no new slot needed)
+            const mv = pl.kind === "new" ? viewing.pool.planMove(id, viewing.session(id)?.area ?? null) : null;
+            pl = mv && areaCommand(mv, c.cam) ? mv : null;
+        }
         run(player, id, viewing.step(id, c, pl, system.currentTick));
     }
     function endView(id, reason) {
@@ -466,16 +501,10 @@ export function createEngine(ctx) {
             const checkNow = runs % (VIEW_CHECK / JOY) === 0, barNow = runs % (BAR_REFRESH / JOY) === 0;
             for (const [id, s] of [...live]) {
                 const p = s.player;
-                const sess = viewing.session(id);
-                if (!sess) continue;
+                if (!viewing.session(id)) continue;
                 if (!p?.isValid) { endView(id, "leave"); continue; }
-                if (!sess.confirmed) {
-                    if (blockAt(sess.cam)) { run(p, id, viewing.confirm(id)); continue; }
-                    if (checkNow) run(p, id, viewing.waiting(id, now), "signalLost");
-                    continue;
-                }
                 // a missed button event (an input mode that doesn't report it while locked): read the state
-                if (now - sess.since >= JUMP_GRACE && safe(() => p.inputInfo.getButtonState(InputButton.Jump)) === ButtonState.Pressed) {
+                if (now - (viewing.session(id)?.since ?? now) >= JUMP_GRACE && safe(() => p.inputInfo.getButtonState(InputButton.Jump)) === ButtonState.Pressed) {
                     endView(id, "jump");
                     continue;
                 }
@@ -483,17 +512,23 @@ export function createEngine(ctx) {
                 if (v) {
                     const j = joystick(s.zone, v.x);
                     s.zone = j.zone;
-                    if (j.action) stepView(p, j.action === "next" ? +1 : -1);
+                    if (j.action) stepView(p, j.action === "next" ? +1 : -1); // also while connecting: skip a slow camera
                 }
+                const sess = viewing.session(id); // after a possible switch
+                if (!sess) continue;
                 if (checkNow) {
                     if (parseKey(sess.cam)?.dim !== safe(() => p.dimension.id)) { endView(id, "dimension"); continue; }
-                    if (sess.scope === "all" && !ctx.isAdmin(p)) { endView(id, "command"); continue; } // de-opped
-                    const b = blockAt(sess.cam);
-                    if (b && b.typeId !== CAM) {
-                        endView(id, "cameraGone"); // unregistered only by the poll (two readings)
-                        if (!suspect.has(sess.cam)) suspect.set(sess.cam, now);
-                        continue;
-                    }
+                    if (s.scope === "all" && !ctx.isAdmin(p)) { endView(id, "deop"); continue; } // de-opped
+                }
+                const b = checkNow || !sess.confirmed ? blockAt(sess.cam) : undefined;
+                if (b && b.typeId !== CAM) {
+                    endView(id, "cameraGone"); // unregistered only by the poll (two readings)
+                    if (!suspect.has(sess.cam)) suspect.set(sess.cam, now);
+                    continue;
+                }
+                if (!sess.confirmed) {
+                    if (b) run(p, id, viewing.confirm(id)); // the server has the camera's chunk: show it
+                    else if (checkNow) run(p, id, viewing.waiting(id, now), "signalLost");
                 }
                 if (barNow && viewing.isViewing(id)) {
                     const msg = s.notice && s.notice.until > now ? s.notice.msg : s.bar;
