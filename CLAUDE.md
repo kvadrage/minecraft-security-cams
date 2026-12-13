@@ -174,7 +174,9 @@ with no Minecraft imports + unit tests; before-events and command callbacks are 
 `addItem` via `system.run`; markers + safety nets for engine-driven actions (test each path separately); spread
 per-object polling (hash of coordinates mod N), every tick only while a player watches; one versioned JSON world
 dynamic property per object (`{"v":1,…}`, readers for old versions, migrate once); `export const __internals` for
-the E2E build only.
+the E2E build only. Logging: `ctx.log` (console.warn — it reaches a player's content log) only for problems (a refused
+ticking area, unreadable settings, exceptions, form and give errors); `ctx.info` (console.log) for routine events
+(the settings at load, a settings change, a rename, a closed view, a book given).
 
 ## Verified facts (inherited from Prank Chest — BDS 1.26.13.1 / 1.26.66.1 / 1.26.70.3, retail Android 1.26.70.3)
 - **Script-run commands bypass rights and cheats:** `player.runCommand()` / `dimension.runCommand()` from a script is
