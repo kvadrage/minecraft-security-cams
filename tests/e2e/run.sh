@@ -86,7 +86,10 @@ docker compose up -d >/dev/null
 S=$(( $(log_lines) + 1 ))
 docker compose restart >/dev/null   # always pick up the freshly built pack
 wait_for "$S" "VCams\] v[0-9.]+ loaded" 600
-LOAD_ERRORS=$(since "$S" | grep -E "\[(ERROR)\]|\]\[error\]|-error|Error" | grep -v "VCAMS_E2E" || true)
+# BDS prints the level inside the timestamp bracket: "[2026-12-13 04:53:18:909 ERROR] [Recipes] …" (the old pattern
+# missed these, which hid real block errors on 1.26.13.1). Content errors carry a [Category]; BDS's own ERROR banners
+# (e.g. "TRANSPORT TYPE ERROR" after a --bots run left transport=raknet) don't, so they are not add-on errors.
+LOAD_ERRORS=$(since "$S" | grep -E "\[(ERROR)\]| ERROR\] \[|\]\[error\]|-error|Error" | grep -v "VCAMS_E2E" || true)
 
 run_event() { # <scriptevent id> <done-regex> <timeout>
   local s
