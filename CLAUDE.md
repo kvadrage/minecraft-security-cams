@@ -63,9 +63,14 @@ Owner decisions:
 - Other agents (Codex …): `AGENTS.md` + `docs/agents/PROTOCOL.md`.
 
 ## Current version
-**v0.1.0** — on `feat/v0.1` (2026-12-13): blocks, items, recipes, the camera engine, the V-Book with the operators'
-settings and camera names (decisions 12–15) are implemented; the beta `v0.1.0-beta` is being prepared for the owner's
-morning test (iPad hosts the world, a PS5 joins; tester Gleb). The pack icon is a placeholder (pixel-art camera).
+**v0.1.0** — on `feat/v0.1`: blocks, items, recipes, the camera engine, the V-Book with the operators' settings and
+camera names (decisions 12–15). **Published 2026-12-13 as the pre-release `v0.1.0-beta`**
+(https://github.com/kvadrage/minecraft-security-cams/releases/tag/v0.1.0-beta; tag on ecf4b2e, `src/` last changed in
+2904f74; the asset `VCams-v0.1.0.mcaddon` is 73,174 bytes, sha256 acdb6752…, a copy of the very file checked on the
+retail game). The owner's beta test: the iPad hosts the world, the owner's PS5 joins; tester Gleb
+(`docs/BETA-TEST-ru.md`). `src/` must not change under v0.1.0 any more: a fix is v0.1.1 (the build refuses
+otherwise). After the beta passes: release `v0.1.0` (Latest) with the very file the tester checked, then merge to
+`main` (`--no-ff --signoff`). The pack icon is a placeholder (pixel-art camera).
 
 ## Tech stack
 - `@minecraft/server` **2.1.0** + `@minecraft/server-ui` **2.0.0** (stable), `min_engine_version` 1.21.100.
