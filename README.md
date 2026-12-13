@@ -42,7 +42,7 @@ mine, keep an eye on the base while you are far away — even hundreds of blocks
   card. Operators also get **Settings**, **Status and views** (who watches what; close someone's view) and **All
   cameras**.
 - **Settings** (operators, in the V-Book; the defaults keep the behaviour above): far-view limit 5 / **10** / 20 /
-  30 minutes / none; far cameras at once 1 / 2 / **4**; far cameras **on** / off; exit on damage **on** / off; who
+  30 minutes / no limit; far cameras at once 1 / 2 / **4**; far cameras **on** / off; exit on damage **on** / off; who
   watches through a monitor **everyone** / its owner and operators; cameras per player **no limit** / 5 / 10 / 20.
   The first four apply to everyone, the last two not to operators.
 - Everyone: `/vcams:exit` (leave the view), `/vcams:book` (a V-Book for yourself). Operators: `/vcams:status`,

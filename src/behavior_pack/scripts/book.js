@@ -28,6 +28,7 @@ const SELF_GIVE_GAP = 600; // ticks between two /vcams:book for yourself (drop i
  * @typedef {{
  *   isAdmin: (player: any) => boolean,
  *   log: (msg: string) => void,
+ *   info?: (msg: string) => void,
  *   version: string,
  *   engine: any,
  * }} BookCtx
@@ -37,6 +38,8 @@ const SELF_GIVE_GAP = 600; // ticks between two /vcams:book for yourself (drop i
 export function createBook(ctx) {
     const E = ctx.engine;
     const log = (m) => ctx.log(m);
+    /** Routine events (a book given): the server log, not a content-log warning. */
+    const info = (m) => (ctx.info ?? ctx.log)(m);
     /** E2E seam (never set in play): false = no automatic book at the first spawn (the suite's players get none). */
     const test = { autoBook: true };
     const line = (l) => tr(l.key, ...(l.args ?? []).map(argRaw));
@@ -353,7 +356,7 @@ export function createBook(ctx) {
         if (r === "given") {
             pending.delete(player.id);
             say(player, `${NS}.book.welcome`);
-            log(`V-Book given to ${player.name} (first spawn)`);
+            info(`V-Book given to ${player.name} (first spawn)`);
         } else if (r === "full") {
             if (!pending.has(player.id)) say(player, `${NS}.book.full_auto`);
             pending.add(player.id);
@@ -388,7 +391,7 @@ export function createBook(ctx) {
                 if (self) selfGivenAt.set(t.id, system.currentTick);
                 say(t, `${NS}.book.got`);
                 if (by && !self) say(by, `${NS}.book.given_to`, t.name);
-                if (!self) log(`V-Book given to ${t.name} by ${by?.name ?? "the console"}`);
+                if (!self) info(`V-Book given to ${t.name} by ${by?.name ?? "the console"}`);
             } else if (r === "full") {
                 if (self) say(t, `${NS}.book.full_cmd`);
                 else if (by) say(by, `${NS}.book.full_other`, t.name);

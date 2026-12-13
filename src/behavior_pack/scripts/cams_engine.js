@@ -33,7 +33,7 @@ const DIMS = ["minecraft:overworld", "minecraft:nether", "minecraft:the_end"];
 const ALL_HUD = Object.values(HudElement).filter((v) => typeof v === "number");
 
 /**
- * @param {{ isAdmin: (p: any) => boolean, log: (m: string) => void,
+ * @param {{ isAdmin: (p: any) => boolean, log: (m: string) => void, info?: (m: string) => void,
  *   openBook?: (p: any) => any, openCard?: (p: any, key: string) => any }} ctx  the book (book.js), resolved late
  */
 export function createEngine(ctx) {
@@ -79,6 +79,8 @@ export function createEngine(ctx) {
     };
     const playerById = (id) => world.getPlayers().find((p) => p.id === id);
     const safe = (f) => { try { return f(); } catch (e) { ctx.log(`${e}`); return undefined; } };
+    /** Routine events (settings changed, a rename, a closed view): the server log, not a content-log warning. */
+    const info = (m) => (ctx.info ?? ctx.log)(m);
     /** Run a command in a dimension; true only if it reported success (a refused tickingarea add returns 0, S7). */
     const cmdOk = (dim, c) => { try { return (dimOf(dim).runCommand(c)?.successCount ?? 0) > 0; } catch { return false; } };
 
@@ -382,7 +384,7 @@ export function createEngine(ctx) {
         return true;
     }
 
-    // ── lists (tablet, monitor, /vcams:list) ─────────────────────────────────────────
+    // ── lists (tablet, monitor, /vcams:cameras) ──────────────────────────────────────
     /**
      * scope: "own" (tablet; operators get an «All cameras» button), "all" (operators), {owner, monitor} (a monitor).
      * opts (the book): onPick(player, key) instead of watching, hint = the body's first line, back() = a «Back» button.
@@ -698,7 +700,7 @@ export function createEngine(ctx) {
         }
         if (by) {
             safe(() => world.setDynamicProperty(SETTINGS_PROP, serializeSettings(settings, settingsExtra)));
-            ctx.log(`settings changed by ${by.name}: ${changed.map((k) => `${k}=${settings[k]}`).join(" ") || "(nothing)"}`);
+            info(`settings changed by ${by.name}: ${changed.map((k) => `${k}=${settings[k]}`).join(" ") || "(nothing)"}`);
         }
         return changed;
     }
@@ -709,7 +711,7 @@ export function createEngine(ctx) {
         if (p.bad.length) ctx.log(`settings: unknown values ignored: ${p.bad.join(" ")}`);
         settingsExtra = p.extra;
         applySettings(p.values);
-        ctx.log(`settings: ${settingsText(settings)}`);
+        info(`settings: ${settingsText(settings)}`);
     }
 
     // ── camera names (decision 14) ───────────────────────────────────────────────────
@@ -733,7 +735,7 @@ export function createEngine(ctx) {
         else delete rec.nm;
         cams.set(key, rec);
         world.setDynamicProperty(key, encodeCam(rec));
-        ctx.log(`rename ${key} "${old}" -> "${c.name}" by ${player.name}`);
+        info(`rename ${key} "${old}" -> "${c.name}" by ${player.name}`);
         if (!owns(player, cur)) {
             // an operator renamed someone's camera: its owner hears about it (if in the game)
             const owner = world.getPlayers().find((q) => owns(q, cur));
@@ -766,7 +768,7 @@ export function createEngine(ctx) {
         if (!ctx.isAdmin(op) || !viewing.isViewing(id)) return false;
         const name = live.get(id)?.player?.name ?? playerById(id)?.name ?? id; // read before endView drops the live entry
         endView(id, "command");
-        ctx.log(`view of ${name} closed by ${op.name}`);
+        info(`view of ${name} closed by ${op.name}`);
         return true;
     }
 

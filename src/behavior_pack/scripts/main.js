@@ -13,13 +13,15 @@ const LOG = "[VCams]";
 let ready = false;
 let loadedAt = 0;
 const log = (m) => console.warn(`${LOG} ${m}`);
+/** Routine events: console.log (the server console), not a warning in a player's content log. */
+const info = (m) => console.log(`${LOG} ${m}`);
 /** Operators are resolved lazily (isAdmin is defined below); so is the book (created right after the engine). */
 const engine = createEngine({
-    isAdmin: (p) => isAdmin(p), log,
+    isAdmin: (p) => isAdmin(p), log, info,
     openBook: (p) => book.openFromEvent(p),
     openCard: (p, key) => book.openFromEvent(p, key),
 });
-const book = createBook({ isAdmin: (p) => isAdmin(p), log, version: VERSION, engine });
+const book = createBook({ isAdmin: (p) => isAdmin(p), log, info, version: VERSION, engine });
 engine.subscribe(); // events may be subscribed in early execution; the engine ignores them until init()
 book.subscribe();
 

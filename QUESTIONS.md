@@ -56,10 +56,10 @@ V1. **Looks.** A V-Cam on a wall, on the floor and under a ceiling; a V-Monitor 
     wall, a floor/ceiling camera toward where you stood)?
 V2. **The view.** Tablet → a camera: is the picture where the camera's lens is? Is the line at the bottom («Камера 1 ∙
     1 из 2 ∙ прыжок — выход, присесть — дальше») readable and not cut off on your screen?
-V3. **Keyboard / gamepad** (Windows 1.26.13): Space leaves the view, Shift goes to the next camera, A and D switch
+V3. **Keyboard / gamepad** (the owner on Windows 1.26.13; the gamepad part also on the PS5, BETA-TEST-ru.md item 4): Space leaves the view, Shift goes to the next camera, A and D switch
     cameras (the book promises it); right-click with the tablet opens the list. With a gamepad: does A, which picks the camera in the list, leave the view at once, or
     does the view stay and A then leave it? On iPad: the «Смотреть» button, jump/sneak buttons. (Critique spike C1.)
-V3b. **A camera against a block** (critique spike C6): a wall camera in a 1-deep notch facing stone, with a lit room
+V3b. **A camera against a block** (critique spike C6; the owner, optional — not in the tester's checklist): a wall camera in a 1-deep notch facing stone, with a lit room
     behind the stone — does anything behind the stone show through?
 V4. **Sound while watching**: do you hear what happens at the camera or around your character? (Unverified: the
     emulator records no sound.)
