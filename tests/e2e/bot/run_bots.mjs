@@ -148,11 +148,13 @@ async function main() {
         await sleep(800);
         check("V8 a Member types /vcams:book with one in the inventory: «you already have a V-Book»", guest.chatWith(k0, "vcams.book.have").length === 1,
             guest.chat.slice(k0).map((c) => c.message));
-        k0 = guest.chat.length;
         const rb = await guest.cmd("/vcams:book @a", 1500);
+        check("V8 a Member's /vcams:book @a: the game itself refuses a selector from a Member", !rb.ok && rb.ids.includes("commands.generic.permission.selector"), rb);
+        k0 = guest.chat.length;
+        const rn = await guest.cmd(`/vcams:book ${host.name}`, 1500);
         await sleep(800);
-        check("V8 a Member's /vcams:book @a: refused, «only operators can give it to others»", guest.chatWith(k0, "vcams.book.no_rights_other").length === 1,
-            { rb, chat: guest.chat.slice(k0).map((c) => c.message) });
+        check("V8 a Member's /vcams:book <another player's name>: refused by the add-on, «only operators can give it to others»",
+            guest.chatWith(k0, "vcams.book.no_rights_other").length === 1, { rn, chat: guest.chat.slice(k0).map((c) => c.message) });
         const bs = guest.findSlot("vcams:book");
         if (bs >= 0) {
             await hook("tp", { name: guest.name, loc: { x: 16.5, y: -60, z: 17.5 }, rot: { x: 40, y: 0 } });
@@ -171,10 +173,15 @@ async function main() {
             check("V8 C2: the book tapped on stone opens the book (playerInteractWithBlock, no itemUse needed)", hasKey(bf?.title, "V-Book"), bf?.title);
             if (bf) guest.answer(bf, "close");
             await sleep(600);
-            await hook("tp", { name: guest.name, loc: { x: 12.5, y: -60, z: 17.5 }, rot: { x: 30, y: 0 } });
+            // a fresh chest: the server still has V7's chest open for this bot (a real client closes it first)
+            await hook("chest", { loc: { x: 14, y: -60, z: 20 } });
+            for (const c of guest.containers) {
+                try { guest.client.queue("container_close", { window_id: c.window_id, window_type: c.window_type ?? "container", server: false }); } catch { /* */ }
+            }
+            await hook("tp", { name: guest.name, loc: { x: 14.5, y: -60, z: 17.5 }, rot: { x: 30, y: 0 } });
             await sleep(1500);
             const n0 = guest.containers.length;
-            await useItemOn(guest, { x: 12, y: -60, z: 20 }, 2);
+            await useItemOn(guest, { x: 14, y: -60, z: 20 }, 2);
             const noBook = await guest.noForm(2000);
             check("V8 C2: the book on a chest lets the chest open, no book", guest.containers.length > n0 && noBook, { opened: guest.containers.length - n0, noBook });
             await hook("cam", { name: guest.name, loc: { x: 16, y: -60, z: 20 } });

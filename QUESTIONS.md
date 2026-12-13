@@ -25,7 +25,15 @@ Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off
   a guest's bottom line; the «faces a block» warning (stone, double slab, sea lantern yes; grass, glass, carpet,
   copper bars and grates no);
 - real-client bots (cheats off, Members): the tablet's real form, the view packets, the damage exit, a real monitor
-  tap, a Member's `/vcams:cameras` refused, a Member typing `/vcams:exit`, the tablet on a chest opens the chest;
+  tap, a Member's `/vcams:cameras` refused, a Member typing `/vcams:exit`, the tablet on a chest opens the chest; the
+  V-Book given at the first join, `/vcams:book` (have one; a selector or another name refused), «Read» in the air,
+  the book on stone (the book), on a chest (the chest), on the own camera (its card → a name typed on a real client is
+  stored), on someone else's camera (the book); the camera limit stops a real client's sixth V-Cam;
+- E2E for the V-Book, settings and names (scripted player): every page for a Member and an operator, the pages
+  following each setting, the card and renaming (errors, rights, races, an operator's rename), each setting's effect
+  incl. changes on the fly (far-view limit re-timed, places capped, far cameras off, damage off, monitor owner-only,
+  cameras per player with real placements), Reset, Status and views closing a view, the automatic book (once; a full
+  inventory waits), a view opened within the jump grace;
 - the retail game 1.26.70.3 on Android (emulator, touch), English and Russian: placement by touch, the tablet's
   «Watch/Смотреть» button, the list, the view and its actionbar, sneak / joystick switching, jump exit, the monitor's
   list and screen, a far camera (fade, area added and removed), the damage exit; after the v2 rework (2026-12-12): the
@@ -55,6 +63,11 @@ V5. **Far camera** (200+ blocks): the black «Подключение…» screen
 V6. **Recipes** (survival): the crafting table and the recipe book show V-Cam, V-Monitor, V-Tablet.
 V7. **Two players**: a friend taps your monitor (sees your cameras), uses their own tablet (sees only theirs); while
     you watch, your character stands still where you left it.
+V8. **The V-Book on a real screen** (iPad, a TV): every page readable in the pixel font, the recipe grids line up well
+    enough, the card, the rename field (Cyrillic names too), the settings with the check icon on the current choice.
+V9. **A console joining a world hosted on a phone/tablet** (the owner's PS5 → iPad, 2026-12-13): the resource pack
+    downloads; the gamepad in the view (✕ leaves, R3 next, the left stick switches); does ✕ that picks the camera in
+    the list leave at once? (v0.1.0 ignores jump for the first half second of a view for exactly this.)
 
 ## Design questions — answered (the owner's decisions, with dates)
 
@@ -70,6 +83,9 @@ V7. **Two players**: a friend taps your monitor (sees your cameras), uses their 
 - (2026-12-12) Before the beta (DESIGN.md decisions 12–14): a diamond in the monitor's and the tablet's recipes; a
   book with instructions for everyone and settings + tools for operators in this beta (the six proposed settings);
   cameras can get their own names.
+- (2026-12-12) The book's design К1–К5 «Да, всё так» (decision 15): the V-Book for every player at the first join,
+  renaming from the book, names ≤ 20, `/vcams:cameras` + `/vcams:book`, settings 1–4 for everyone and 5–6 not for
+  operators.
 
 ## Open questions
 
