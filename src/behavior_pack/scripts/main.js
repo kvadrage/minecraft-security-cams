@@ -73,8 +73,10 @@ function errorMessage(player, key) {
 system.beforeEvents.startup.subscribe((ev) => {
     registerCommands(ev.customCommandRegistry, {
         isAdmin, statusText, openStatus, errorMessage, countsText,
-        openAllCameras: (p) => { if (isAdmin(p)) engine.openList(p, "all", { kind: "command" }, tr(`${NS}.list.all_title`)); },
+        openAllCameras: (p) => engine.openAll(p),
         release: (p) => engine.release(p),
+        exitSelf: (p) => engine.exitSelf(p),
+        isViewing: (p) => engine.isViewing(p),
         tell: (p, key, ...args) => { try { p.sendMessage(tr(key, ...args)); } catch { /* left */ } },
     });
 });

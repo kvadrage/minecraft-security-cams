@@ -4,6 +4,7 @@
 //   /vcams:status        players: the status page (a form); the server console: an English line
 //   /vcams:list          players: every camera (the operator's list form); the console: the counts
 //   /vcams:release <p>   end that player's view through a camera and give the controls back (support)
+//   /vcams:exit          ANYONE: leave the camera view (the way out that needs no button; acts on the caller only)
 //
 // Verified on Prank Chest (skill bedrock-addon-pipeline, references/pipeline.md §6):
 //  * registered in system.beforeEvents.startup; enum names need the namespace; parameters can't be
@@ -25,6 +26,8 @@ import { system, CommandPermissionLevel, CustomCommandStatus, CustomCommandSourc
  *   openAllCameras: (player: any) => void,
  *   countsText: () => string,
  *   release: (player: any) => boolean,
+ *   exitSelf: (player: any) => boolean,
+ *   isViewing: (player: any) => boolean,
  *   tell: (player: any, key: string, ...args: string[]) => void,
  * }} CommandHandlers
  */
@@ -96,13 +99,26 @@ export function registerCommands(registry, h) {
         (origin, targets) => {
             const list = Array.isArray(targets) ? targets : [];
             const by = playerOf(origin);
+            const watching = list.filter((t) => h.isViewing(t)).length; // read-only here: the work runs in system.run
             system.run(() => {
                 for (const t of list) {
                     const was = h.release(t);
                     if (by) h.tell(by, was ? `${NS}.cmd.released` : `${NS}.cmd.not_viewing`, t.name);
                 }
             });
-            return ok(`released ${list.length} player(s)`);
+            return ok(by ? undefined : `${watching} of ${list.length} player(s) were watching a camera; their views end now`);
         },
     );
+
+    // /vcams:exit — any player, cheats off, outside the operator wrapper: it only ever acts on the caller.
+    const exitDef = { name: `${NS}:exit`, description: "V-Cams: leave the camera view", permissionLevel: CommandPermissionLevel.Any, cheatsRequired: false };
+    REGISTERED.push(exitDef);
+    registry.registerCommand(exitDef, (origin) => {
+        const p = playerOf(origin);
+        if (!p) return fail("only a player can leave a camera view");
+        system.run(() => {
+            if (!h.exitSelf(p)) h.tell(p, `${NS}.cmd.not_viewing_self`);
+        });
+        return ok(undefined);
+    });
 }

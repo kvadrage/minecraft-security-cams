@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
     camKey, monKey, parseKey, encodeCam, decodeCam, encodeMon, decodeMon, nextNumber, owns, visibleCameras,
-    mountOf, viewPose, YAW, MOUNT, distance2d, statesOf,
+    mountOf, viewPose, YAW, MOUNT, distance2d, statesOf, frontCell, isInteractiveBlock,
 } from "../../src/behavior_pack/scripts/cams.js";
 
 const OW = "minecraft:overworld", NE = "minecraft:nether";
@@ -93,9 +93,43 @@ test("viewPose: all 12 placements — the eye is just in front of the lens, rota
             assert.ok(p.location.x > loc.x && p.location.x < loc.x + 1 && p.location.z > loc.z && p.location.z < loc.z + 1, "inside the block cell");
             assert.ok(Math.abs(p.location.y - (loc.y + MOUNT[mount].eye)) < 1e-9);
             const ahead = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[dir];
-            assert.ok(Math.abs(p.location.x - (loc.x + 0.5) - ahead[0] * 0.45) < 1e-9 && Math.abs(p.location.z - (loc.z + 0.5) - ahead[1] * 0.45) < 1e-9);
+            assert.ok(Math.abs(p.location.x - (loc.x + 0.5) - ahead[0] * 0.4) < 1e-9 && Math.abs(p.location.z - (loc.z + 0.5) - ahead[1] * 0.4) < 1e-9);
         }
     }
+});
+
+test("visibleCameras: one person's cameras by number even after a gamertag change; owner names group only others in 'all'", () => {
+    const steve = { id: "1", name: "SteveNew", dim: OW };
+    const cams = [
+        { key: camKey(OW, 0, 0, 0), rec: { o: "1", on: "SteveOld", n: 2 } },
+        { key: camKey(OW, 1, 0, 0), rec: { o: "1", on: "SteveNew", n: 1 } },
+        { key: camKey(OW, 2, 0, 0), rec: { o: "1", on: "SteveOld", n: 3 } },
+        { key: camKey(OW, 3, 0, 0), rec: { o: "9", on: "Bob", n: 1 } },
+        { key: camKey(OW, 4, 0, 0), rec: { o: "8", on: "Alex", n: 1 } },
+    ];
+    assert.deepEqual(visibleCameras(steve, cams, "own").list.map((c) => c.rec.n), [1, 2, 3]);
+    assert.deepEqual(visibleCameras({ id: "5", name: "X", dim: OW }, cams, { owner: { id: "1", name: "SteveNew" } }).list.map((c) => c.rec.n), [1, 2, 3]);
+    assert.deepEqual(visibleCameras(steve, cams, "all").list.map((c) => `${c.own ? "me" : c.rec.on}${c.rec.n}`), ["me1", "me2", "me3", "Alex1", "Bob1"]);
+});
+
+test("frontCell: the cell a camera looks into, for walls (clicked face) and floors/ceilings (toward the player)", () => {
+    const loc = { x: 5, y: 64, z: -3 };
+    assert.deepEqual(frontCell(loc, { "minecraft:block_face": "north" }), { x: 5, y: 64, z: -4 });
+    assert.deepEqual(frontCell(loc, { "minecraft:block_face": "east" }), { x: 6, y: 64, z: -3 });
+    assert.deepEqual(frontCell(loc, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "south" }), { x: 5, y: 64, z: -2 });
+    assert.deepEqual(frontCell(loc, { "minecraft:block_face": "down", "minecraft:cardinal_direction": "west" }), { x: 4, y: 64, z: -3 });
+});
+
+test("isInteractiveBlock: the tablet leaves doors, containers and switches alone; plain blocks and ours open the list", () => {
+    for (const t of ["minecraft:oak_door", "minecraft:iron_trapdoor", "minecraft:stone_button", "minecraft:lever", "minecraft:chest",
+        "minecraft:barrel", "minecraft:crafting_table", "minecraft:furnace", "minecraft:red_bed", "minecraft:oak_fence_gate", "minecraft:anvil",
+        "minecraft:lectern", "minecraft:repeater", "minecraft:oak_sign", "minecraft:white_shulker_box", "minecraft:hopper"]) {
+        assert.ok(isInteractiveBlock(t, false), t);
+    }
+    for (const t of ["minecraft:stone", "minecraft:grass_block", "minecraft:oak_planks", "minecraft:glass", "vcams:v_cam", "minecraft:bedrock"]) {
+        assert.ok(!isInteractiveBlock(t, false), t);
+    }
+    assert.ok(isInteractiveBlock("some:modded_box", true), "any block with an inventory");
 });
 
 test("distance2d ignores height", () => {

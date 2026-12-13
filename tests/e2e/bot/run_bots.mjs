@@ -27,7 +27,8 @@ async function main() {
         let r = await host.cmd("/time set 1000");
         check("cheats are off (control: /time set is disabled)", !r.ok && r.ids.includes("commands.generic.disabled"), r);
         const mine = (guest.commands ?? []).filter((c) => c.name.startsWith("vcams:"));
-        check("the add-on's commands are sent to clients as operator-only", mine.length > 0 && mine.every((c) => c.permission_level === "gamedirectors"),
+        check("the add-on's commands reach clients: operator-only, except /vcams:exit for anyone", mine.length > 0 &&
+            mine.every((c) => (c.name === "vcams:exit" ? c.permission_level !== "gamedirectors" : c.permission_level === "gamedirectors")),
             mine.map((c) => [c.name, c.permission_level]));
         r = await host.cmd("/vcams:status", 1500);
         const f = await host.nextForm();
@@ -47,6 +48,7 @@ async function main() {
         });
         await hook("cam", { name: guest.name, loc: { x: 4, y: -60, z: 20 } });
         await hook("give", { name: guest.name, item: "vcams:v_tablet" });
+        await hook("give", { name: guest.name, item: "minecraft:stick" }); // for V6, given early (the inventory update can lag)
         let slot = -1;
         for (let i = 0; i < 40 && slot < 0; i++) { slot = guest.findSlot("vcams:v_tablet"); if (slot < 0) await sleep(100); }
         check("V5 the tablet arrives in the Member's hotbar", slot >= 0, slot);
@@ -82,9 +84,8 @@ async function main() {
         setTest(T3);
         await hook("cam", { name: host.name, loc: { x: 8, y: -60, z: 20 } });
         await hook("mon", { name: host.name, loc: { x: 6, y: -60, z: 20 } });
-        await hook("give", { name: guest.name, item: "minecraft:stick" });
         let st = -1;
-        for (let i = 0; i < 40 && st < 0; i++) { st = guest.findSlot("minecraft:stick"); if (st < 0) await sleep(100); }
+        for (let i = 0; i < 100 && st < 0; i++) { st = guest.findSlot("minecraft:stick"); if (st < 0) await sleep(100); }
         if (st >= 0) {
             await hook("tp", { name: guest.name, loc: { x: 6.5, y: -60, z: 17.5 }, rot: { x: 30, y: 0 } }); // 2.5 blocks north of the monitor
             await sleep(1500);

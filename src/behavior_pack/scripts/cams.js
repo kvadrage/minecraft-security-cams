@@ -87,7 +87,10 @@ export function visibleCameras(viewer, cams, scope) {
         if (k.dim !== viewer.dim) { otherDimension++; continue; }
         list.push({ key: c.key, rec: c.rec, own: mine(c.rec) });
     }
-    list.sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || a.rec.on.localeCompare(b.rec.on) || a.rec.n - b.rec.n || a.key.localeCompare(b.key));
+    // one person's cameras (own, a monitor owner's) by number; owner names only group OTHER people's cameras in "all"
+    // (a renamed owner's own cameras would otherwise sort by the stale stored name first)
+    list.sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || (a.own || scope !== "all" ? 0 : a.rec.on.localeCompare(b.rec.on)) ||
+        a.rec.n - b.rec.n || a.key.localeCompare(b.key));
     return { list, otherDimension };
 }
 
@@ -97,7 +100,7 @@ const DIRS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
 export const YAW = { north: 180, south: 0, east: -90, west: 90 };
 /** Pitch (> 0 looks down), eye height in the block, by mount. */
 export const MOUNT = { wall: { pitch: 20, eye: 0.66 }, floor: { pitch: 8, eye: 0.6 }, ceiling: { pitch: 35, eye: 0.53 } };
-const AHEAD = 0.45; // the eye sits just in front of the lens, inside the block's own cell (no collision box)
+const AHEAD = 0.4; // the eye: just in front of the lens (0.375), 0.1 from the next cell — never at a wall's face
 
 /** Mount and looking direction from the block states (blocks/v_cam.json): wall → block_face, floor/ceiling → cardinal. */
 export function mountOf(states) {
@@ -119,6 +122,16 @@ export function viewPose(loc, states) {
         rotation: { x: m.pitch, y: YAW[dir] },
     };
 }
+
+/** The cell the camera looks into (a solid block there would fill the view). */
+export function frontCell(loc, states) {
+    const [dx, dz] = DIRS[mountOf(states).dir];
+    return { x: loc.x + dx, y: loc.y, z: loc.z + dz };
+}
+
+/** Blocks a tap with the tablet must leave alone (they do something): containers and the usual interactive blocks. */
+const INTERACTIVE = /door|trapdoor|fence_gate|button|lever|bed$|crafting_table|crafter|anvil|furnace|smoker|brewing_stand|barrel|lectern|loom|stonecutter|grindstone|smithing_table|cartography_table|enchanting_table|beacon|repeater|comparator|noteblock|note_block|jukebox|bell|cake|campfire|composter|respawn_anchor|lodestone|daylight_detector|chiseled_bookshelf|decorated_pot|flower_pot|cauldron|end_portal_frame|dragon_egg|command_block|structure_block|jigsaw|sign|vault|trial_spawner|copper_bulb|chest|shulker_box|hopper|dispenser|dropper/;
+export const isInteractiveBlock = (typeId, hasInventory) => hasInventory || INTERACTIVE.test(String(typeId).replace(/^minecraft:/, ""));
 
 /** Horizontal distance in blocks (chunk-load decisions). */
 export const distance2d = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

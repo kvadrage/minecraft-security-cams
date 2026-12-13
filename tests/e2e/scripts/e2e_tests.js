@@ -223,8 +223,9 @@ test("startup", async () => {
 }, { nocheats: true });
 
 test("commands: registered for operators, no cheats needed", async () => {
-    check("every /vcams: command needs GameDirectors and works without cheats", COMMAND_DEFS.length > 0 &&
-        COMMAND_DEFS.every((d) => d.permissionLevel === CommandPermissionLevel.GameDirectors && d.cheatsRequired === false && d.name.startsWith("vcams:")),
+    check("every /vcams: command works without cheats; all but /vcams:exit need GameDirectors, /vcams:exit is for anyone", COMMAND_DEFS.length > 0 &&
+        COMMAND_DEFS.every((d) => d.cheatsRequired === false && d.name.startsWith("vcams:") &&
+            d.permissionLevel === (d.name === "vcams:exit" ? CommandPermissionLevel.Any : CommandPermissionLevel.GameDirectors)),
         COMMAND_DEFS.map((d) => [d.name, d.permissionLevel, d.cheatsRequired]));
     const r = cmd("vcams:status");
     check("the server console can run /vcams:status", (r?.successCount ?? 0) > 0, r?.successCount);
@@ -441,9 +442,20 @@ test("lists: the tablet shows your own cameras (operators: all); a monitor shows
         r = await drive(async () => M.engine.openTablet(b), []);
         const tb = r.shown[0];
         const textHas = (m, str) => JSON.stringify(m ?? "").includes(str);
-        check("Bob (operator): every camera — his own plainly, Alice's marked with her name (other worlds' leftovers may add more)",
-            (tb?.buttons.length ?? 0) >= 2 && tb.buttons.some((x) => !hasKey(x.text, "vcams.cam.name_owner") && hasKey(x.text, "vcams.cam.name")) &&
-            tb.buttons.some((x) => hasKey(x.text, "vcams.cam.name_owner") && textHas(x.text, a.name)), tb?.buttons?.length);
+        check("Bob (operator): his tablet lists his own camera and ends with an «All cameras» button",
+            tb?.buttons.length === 2 && hasKey(tb.buttons[0].text, "vcams.cam.name") && hasKey(tb.buttons[1].text, "vcams.list.all_title"), tb?.buttons);
+        r = await drive(async () => M.engine.openTablet(b), [press("vcams.list.all_title")]);
+        const all = r.shown[1];
+        check("Bob's «All cameras»: his own plainly, Alice's marked with her name (leftovers of other runs may add more)",
+            hasKey(all?.title, "vcams.list.all_title") && all.buttons.some((x) => !hasKey(x.text, "vcams.cam.name_owner") && hasKey(x.text, "vcams.cam.name")) &&
+            all.buttons.some((x) => hasKey(x.text, "vcams.cam.name_owner") && textHas(x.text, a.name)), all?.buttons?.length);
+        // a second tablet use while the first list is still pending opens nothing more
+        const f2 = forms.length;
+        answers = [];
+        M.engine.openTablet(a);
+        M.engine.openTablet(a);
+        await sleep(5);
+        check("a double use opens one list, not two (busy guard)", forms.length - f2 === 1, forms.length - f2);
         r = await drive(async () => M.engine.openTablet(c), []);
         const tc = r.shown[0];
         check("Carl (no cameras): the empty hint and one Close button", tc && hasKey(tc.body, "vcams.list.empty_own") && tc.buttons.length === 1 && hasKey(tc.buttons[0].text, "vcams.list.close"), tc);
@@ -512,7 +524,8 @@ test("view: picking a camera locks the player and hides the HUD; jump, damage an
         await waitFor(() => !E().viewing.isViewing(v.id), 40, 2);
         check("V4 the camera removed under the viewer ends the view («signal lost»)", !E().viewing.isViewing(v.id) && enabled(v, "Movement") === true);
         if (CHAT.ok) check("V4 …and says the camera is gone", chatWith(c1, v.name, "vcams.exit.camera_gone").length === 1, chats.slice(c1));
-        check("V4 …and unregisters it", !E().cams.has(k2));
+        await waitFor(() => !E().cams.has(k2), 120, 5); // the poll unregisters it: two readings ≥ 3 ticks apart
+        check("V4 …and the poll unregisters it", !E().cams.has(k2));
     } finally {
         scriptedEnd();
         removeSims();
@@ -521,40 +534,72 @@ test("view: picking a camera locks the player and hides the HUD; jump, damage an
     }
 });
 
-test("far camera: a ticking area while someone watches, shared by two viewers, removed after the last; budget exhaustion = no signal", async () => {
+test("far camera: an area gates the view, two viewers share it, it goes with the last; a full pool or a full world = no area", async () => {
     const pool = E().viewing.pool, budget0 = pool.budget;
     const farLoc = { x: 400, y: Y, z: 4 }, far2 = { x: 480, y: Y, z: 4 };
+    const foreign = [];
     try {
         cmd("tickingarea add circle 400 -60 4 1 e2e_far1 true");
         cmd("tickingarea add circle 480 -60 4 1 e2e_far2 true");
         await waitFor(() => dim.getBlock(farLoc) && dim.getBlock(far2), 200, 10);
         const a = spawnSim("vcams_far_a", 30, 12), b = spawnSim("vcams_far_b", 32, 12);
         await sleep(5);
-        for (const [loc] of [[farLoc], [far2]]) {
+        makeOperator(b); // b watches a's cameras through the operators' "all" scope
+        for (const loc of [farLoc, far2]) {
             dim.getBlock(loc).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }));
             E().register(dim.getBlock(loc), a);
         }
         cmd("tickingarea remove e2e_far1");
         cmd("tickingarea remove e2e_far2");
         const fk1 = camKey(OW, farLoc.x, farLoc.y, farLoc.z), fk2 = camKey(OW, far2.x, far2.y, far2.z);
-        M.engine.startView(a, [fk1, fk2], 0, { kind: "tablet" });
-        check("F1 a far camera gets a ticking area (vcams_v1)", E().viewing.session(a.id)?.area === "vcams_v1" && pool.inUse() === 1, E().viewing.session(a.id));
-        M.engine.startView(b, [fk1], 0, { kind: "tablet" });
-        check("F1 a second viewer of the same camera shares it", E().viewing.session(b.id)?.area === "vcams_v1" && pool.inUse() === 1);
+        M.engine.startView(a, [fk1, fk2], 0, { kind: "tablet" }, "own");
+        check("F1 a far camera gets a ticking area (vcams_v1) before anything else", E().viewing.session(a.id)?.area === "vcams_v1" && pool.inUse() === 1, E().viewing.session(a.id));
+        const conf = await waitFor(() => E().viewing.session(a.id)?.confirmed, 200, 5);
+        check("F1 …and is confirmed once the server has the camera's chunk", !!conf, E().viewing.session(a.id));
+        M.engine.startView(b, [fk1], 0, { kind: "tablet" }, "all");
+        check("F1 a second viewer of the same camera shares the area", E().viewing.session(b.id)?.area === "vcams_v1" && pool.inUse() === 1, E().viewing.session(b.id));
         M.engine.endView(a.id, "jump");
         check("F1 the area stays while someone still watches", pool.inUse() === 1);
         M.engine.endView(b.id, "jump");
         check("F1 …and goes with the last viewer", pool.inUse() === 0);
         pool.budget = 1;
-        M.engine.startView(a, [fk1], 0, { kind: "tablet" });
-        await sleep(2);
-        const loaded2 = !!dim.getBlock(far2);
-        M.engine.startView(b, [fk2], 0, { kind: "tablet" });
-        check("F2 no free area and the camera's chunk not loaded → no view (no signal)", loaded2 || !E().viewing.isViewing(b.id), { loaded2, viewing: E().viewing.isViewing(b.id) });
+        M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own");
+        M.engine.startView(b, [fk2], 0, { kind: "tablet" }, "all");
+        check("F2 the pool is full: no view for another far camera", !E().viewing.isViewing(b.id) && pool.inUse() === 1, E().viewing.session(b.id));
         M.engine.endView(a.id, "jump");
-        M.engine.endView(b.id, "jump");
+        // BDS refuses re-adding a name in the tick it was removed (retail walk): with one name, removed just now, the add
+        // waits 2 ticks — and never runs if its viewer left meanwhile (the unit tests: another free name is preferred)
+        M.engine.startView(a, [fk2], 0, { kind: "tablet" }, "own");
+        check("F4 a just-removed name: the view waits for its deferred add", E().viewing.session(a.id)?.area === "vcams_v1" && E().viewing.session(a.id)?.confirmed === false, E().viewing.session(a.id));
+        const conf2 = await waitFor(() => E().viewing.session(a.id)?.confirmed, 200, 5);
+        check("F4 …which then loads the camera's chunk", !!conf2, E().viewing.session(a.id));
+        M.engine.endView(a.id, "jump");
+        M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own"); // deferred again…
+        M.engine.endView(a.id, "jump"); // …and the viewer leaves before it runs
+        await sleep(4);
+        check("F4 a deferred add whose viewer left never runs (no leaked area)", (cmd("tickingarea remove vcams_v1")?.successCount ?? 0) === 0);
+        // the world's own limit (10 ticking areas, e2e_area is one): eight foreign areas leave V-Cams one slot…
+        for (let i = 0; i < 8; i++) {
+            const r = cmd(`tickingarea add circle ${2000 + i * 64} -60 0 1 e2e_foreign_${i} false`);
+            if ((r?.successCount ?? 0) > 0) foreign.push(`e2e_foreign_${i}`);
+        }
+        M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own");
+        check("F3 setup: V-Cams takes the world's last slot", E().viewing.session(a.id)?.area === "vcams_v1", { foreign: foreign.length, s: E().viewing.session(a.id) });
+        M.engine.endView(a.id, "jump");
+        await sleep(1);
+        // …which a ninth one takes while the deferred add waits
+        if ((cmd(`tickingarea add circle ${2000 + 8 * 64} -60 0 1 e2e_foreign_8 false`)?.successCount ?? 0) > 0) foreign.push("e2e_foreign_8");
+        info("foreign ticking areas added", foreign.length);
+        M.engine.startView(a, [fk2], 0, { kind: "tablet" }, "own");
+        const waited = E().viewing.isViewing(a.id);
+        await sleep(4);
+        check("F3 a deferred add the world refuses ends the view («no area»)", waited && !E().viewing.isViewing(a.id) && pool.inUse() === 0, { waited, s: E().viewing.session(a.id), inUse: pool.inUse() });
+        pool.budget = budget0;
+        M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own");
+        check("F3 the world refuses the area: no view, no phantom slot in the pool", !E().viewing.isViewing(a.id) && pool.inUse() === 0, { viewing: E().viewing.session(a.id), inUse: pool.inUse() });
     } finally {
         pool.budget = budget0;
+        for (const n of foreign) cmd(`tickingarea remove ${n}`);
         removeSims();
         for (const k of [...E().cams.keys()]) if (k.includes("|400|") || k.includes("|480|")) E().unregister(k);
         cmd("tickingarea remove e2e_far1");
@@ -598,10 +643,38 @@ test("view exits: the monitor screen, /vcams:release, game-mode change, another 
         check("V8 watching again", await watch());
         v.kill();
         await waitFor(() => !E().viewing.isViewing(v.id), 20, 1);
-        check("V8 death ends the view and gives the controls back", !E().viewing.isViewing(v.id) && v.getDynamicProperty(E().MARKER) === undefined);
+        check("V8 death ends the view; the marker stays until the respawn", !E().viewing.isViewing(v.id) && v.getDynamicProperty(E().MARKER) !== undefined);
         try { v.respawn(); } catch (e) { info("respawn", String(e)); }
         await sleep(10);
-        check("V8 after the respawn the player can move", enabled(v, "Movement") === true);
+        check("V8 the respawn restores the controls and deletes the marker", enabled(v, "Movement") === true && v.getDynamicProperty(E().MARKER) === undefined);
+    } finally {
+        scriptedEnd();
+        removeSims();
+        cleanEngineArea();
+        for (const k of [...E().cams.keys(), ...E().mons.keys()]) if (k.includes("|-60|14")) E().unregister(k);
+    }
+});
+
+test("exit by command and stale answers: /vcams:exit by the viewer; a monitor broken while its list is open starts nothing", async () => {
+    scriptedStart();
+    try {
+        const v = spawnSim("vcams_cmdexit", 20, 12), g = spawnSim("vcams_guest2", 24, 12);
+        await sleep(5);
+        await placeOnFloor(v, CAM, 20, 14);
+        await placeOnFloor(v, MONITOR, 23, 14);
+        const monK = monKey(OW, 23, Y, 14);
+        await drive(async () => M.engine.openTablet(v), [pressAt(0)]);
+        await sleep(3);
+        check("X1 watching", E().viewing.isViewing(v.id));
+        const n = runAs(v, "vcams:exit");
+        await waitFor(() => !E().viewing.isViewing(v.id), 20, 1);
+        check("X1 /vcams:exit ends the caller's own view and gives the controls back", n > 0 && !E().viewing.isViewing(v.id) && enabled(v, "Movement") === true, n);
+        const c0 = chats.length;
+        // the guest answers the monitor's list only after the monitor was broken
+        await drive(async () => M.engine.openMonitor(g, monK), [(rec) => { E().unregister(monK); return pressAt(0)(rec); }]);
+        await sleep(3);
+        check("X2 the monitor broken while its list was open: no view", !E().viewing.isViewing(g.id));
+        if (CHAT.ok) check("X2 …and the guest is told the monitor is gone", chatWith(c0, g.name, "vcams.exit.monitor_gone").length === 1, chats.slice(c0));
     } finally {
         scriptedEnd();
         removeSims();
@@ -662,6 +735,9 @@ async function persistA() {
     await setupWorld();
     world.setDynamicProperty(PERSIST, JSON.stringify({ tick: system.currentTick }));
     M.engine._.unregister(camKey("minecraft:overworld", 6, Y, 14)); // from an earlier run of this world
+    // a «crash» leaves V-Cams' ticking areas behind in two dimensions: the next load must remove them
+    cmd("tickingarea add circle 3000 -60 0 1 vcams_v2 false");
+    try { world.getDimension("minecraft:nether").runCommand("tickingarea add circle 3000 64 0 1 vcams_v3 false"); } catch (e) { info("nether area", String(e)); }
     const owner = spawnSim("vcams_persist", 6, 12);
     await sleep(5);
     dim.getBlock({ x: 6, y: Y, z: 14 }).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }));
@@ -676,6 +752,9 @@ async function persistB() {
     dim = world.getDimension("overworld");
     const saved = JSON.parse(String(world.getDynamicProperty(PERSIST) ?? "null"));
     check("phase A data present", saved);
+    const removedOw = (() => { try { return (dim.runCommand("tickingarea remove vcams_v2")?.successCount ?? 0) === 0; } catch { return true; } })();
+    const removedNe = (() => { try { return (world.getDimension("minecraft:nether").runCommand("tickingarea remove vcams_v3")?.successCount ?? 0) === 0; } catch { return true; } })();
+    check("leftover vcams_v* ticking areas were removed at the load (overworld and nether)", removedOw && removedNe, { removedOw, removedNe });
     const rec = M.engine._.cams.get(camKey("minecraft:overworld", 6, -60, 14));
     check("the camera registry survived the restart (owner, number)", rec?.on === "vcams_persist" && rec?.n >= 1, rec);
     check("system.currentTick continued after the restart", saved && system.currentTick > saved.tick, { saved, now: system.currentTick });

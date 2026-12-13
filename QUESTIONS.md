@@ -13,12 +13,16 @@ Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off
   state, placement on a wall/floor/ceiling, pistons can't move them, breaking drops the item, registry (owner,
   numbers, unregister on break / `/setblock`), lists (own / operator / monitor), the view (locks, HUD, marker), every
   exit path (jump, damage, death, dimension, game mode, camera gone, `/vcams:release`), far cameras' ticking areas,
-  marker restore, the registry after a restart;
+  marker restore (kept through death, restored at the respawn), the registry and the removal of leftover areas after
+  a restart; `/vcams:exit` for anyone; the tablet on doors/containers (rule B) and an operator's «All cameras» button;
+  a monitor broken while its list is open; a refused or full area pool = no view;
 - real-client bots (cheats off, Members): the tablet's real form, the view packets, the damage exit, a real monitor
   tap, a Member's `/vcams:list` refused;
 - the retail game 1.26.70.3 on Android (emulator, touch), English and Russian: placement by touch, the tablet's
   «Watch/Смотреть» button, the list, the view and its actionbar, sneak / joystick switching, jump exit, the monitor's
-  list and screen, a far camera (fade, area added and removed), the damage exit.
+  list and screen, a far camera (fade, area added and removed), the damage exit; after the v2 rework (2026-12-12): the
+  tablet on a door opens the door and on grass the list with «All cameras», an empty-hand monitor tap, far-to-far
+  switching (300 ↔ 900 blocks: one area at a time, no content-log warning), the area removed on exit.
 
 **Only a person can judge** (the beta tester: `docs/BETA-TEST-ru.md`):
 
@@ -48,3 +52,7 @@ V7. **Two players**: a friend taps your monitor (sees your cameras), uses their 
 
 - The pack icon is a placeholder (pixel-art camera) — the owner may want another one.
 - Cameras/monitors placed by commands or structures aren't registered (v0.1). A `/vcams:claim` in v0.2?
+- Q1–Q3 of the design critique (asked 2026-12-12; the recommended defaults are implemented until the owner answers):
+  Q1 the tablet on blocks — B (doors, containers, switches act; sneak + tap opens the list); Q2 a time limit for far
+  views — none yet (recommended: 10 minutes with a warning); Q3 the operators' tablet — B (own cameras + «All
+  cameras»).

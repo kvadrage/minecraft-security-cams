@@ -1,83 +1,135 @@
 // V-Cams — view.js: who is looking through which camera, as pure logic (no Minecraft imports; unit-tested in
-// tests/unit/view.test.mjs). Every operation returns an ordered list of EFFECTS that the engine layer
-// (cams_engine.js) carries out; the order is the contract (docs/v0.1-SPEC.md §4a):
-//   enter  : marker → areaAdd? → fade → camera → lock → hud → bar → screen(on)
-//   switch : areaAdd(new)? → fade → camera → bar → areaRemove(old)?
+// tests/unit/view.test.mjs). The engine (cams_engine.js) carries out the ordered EFFECTS each operation returns.
+//
+// Far cameras (docs/v0.1-SPEC.md §3, design critique 2026-12-12):
+// - a camera that isn't near-and-loaded needs one of OUR ticking areas; `plan()` says which (keep / share an area
+//   that already covers the camera's chunk / move the viewer's own area / a new one) WITHOUT changing anything;
+//   the engine runs the command and only if it succeeded calls open()/step() with that plan (the area is a gate);
+// - such a view starts UNCONFIRMED: the screen is kept black by short fades, the camera is set only once the
+//   server has the camera's chunk (confirm()); a view that never loads ends with «signal lost».
+// Effect order (the contract):
+//   enter  : fade → [camera] → lock → hud → marker → bar → screen(on)       ([camera] only when confirmed)
+//   confirm: camera → fade(reveal) → bar
+//   switch : fade → [camera] → bar → areaRemove(old)?
 //   exit   : clear → unlock → hudReset → barClear → screen(off)? → areaRemove? → markerDelete → say?
-// A far camera (or one whose chunk the server hasn't loaded) gets a ticking area from a small pool, shared by all
-// viewers of that camera (refcounted); the area goes only after the last viewer's camera is cleared.
+//   exit of a dead or departed player: screen(off)? → areaRemove?   (the marker stays: restored at the next spawn)
 
 /** @typedef {{ do: string, [k: string]: any }} Effect */
 
 export const AREA_PREFIX = "vcams_v";
+export const AREA_NAMES_MAX = 10; // the cleanup at load removes vcams_v1…vcams_v10 whatever today's budget is
+export const chunkOf = (v) => Math.floor(v / 16);
 
-/** Ticking areas of the add-on: fixed names vcams_v1…vcams_vN, refcounted per camera key. */
+/**
+ * The add-on's ticking areas (radius 2 chunks around a camera's chunk), by name, with the sessions that use them.
+ * An area covers a camera whose chunk is within 1 chunk of the area's centre chunk (well inside radius 2).
+ */
 export class AreaPool {
     constructor(budget = 4) {
         this.budget = budget;
-        this.byCam = new Map(); // camKey → {name, refs}
+        this.areas = new Map(); // name → {dim, cx, cz, refs: Set<holder>}
+        /** Injected by the engine: a name removed a moment ago (BDS refuses to add it again in that tick). */
+        /** @type {(name: string) => boolean} */
+        this.cooling = () => false;
     }
-    /** All names this pool may create (for the cleanup of leftovers at world load). */
     names() {
         return Array.from({ length: this.budget }, (_, i) => `${AREA_PREFIX}${i + 1}`);
     }
+    static allNames() {
+        return Array.from({ length: AREA_NAMES_MAX }, (_, i) => `${AREA_PREFIX}${i + 1}`);
+    }
     inUse() {
-        return this.byCam.size;
+        return this.areas.size;
     }
-    has(camKey) {
-        return this.byCam.has(camKey);
+    covering(dim, cx, cz) {
+        for (const [name, a] of this.areas) if (a.dim === dim && Math.abs(a.cx - cx) <= 1 && Math.abs(a.cz - cz) <= 1) return name;
+        return null;
     }
-    /** → {name, created} (created = the caller must add the area), or null when the pool is exhausted. */
-    acquire(camKey) {
-        const held = this.byCam.get(camKey);
-        if (held) {
-            held.refs++;
-            return { name: held.name, created: false };
+    /**
+     * What it takes for `holder` (who holds `held` or null) to see chunk (dim, cx, cz):
+     * {kind: "keep"|"share", name} (no command), {kind: "move", name} (remove + add the same name at the new centre),
+     * {kind: "new", name} (add), or null (no free name: the pool is full).
+     */
+    plan(holder, dim, cx, cz, held) {
+        const cov = this.covering(dim, cx, cz);
+        if (cov) return { kind: cov === held ? "keep" : "share", name: cov };
+        // a free name first, preferably one not removed a moment ago: it can be added at once (BDS refuses re-adding a
+        // name in the tick it was removed, so such an add, and a move, have to wait); moving the viewer's own area only
+        // when the pool is full
+        const used = new Set(this.areas.keys());
+        const free = this.names().filter((n) => !used.has(n));
+        const name = free.find((n) => !this.cooling(n)) ?? free[0];
+        if (name) return { kind: "new", name };
+        const own = held ? this.areas.get(held) : undefined;
+        if (own && own.refs.size === 1 && own.refs.has(holder)) return { kind: "move", name: held };
+        return null;
+    }
+    /** Apply a plan whose command succeeded. → the name of an area to remove (the holder's old one, now unused), or null. */
+    commit(holder, p, dim, cx, cz, held) {
+        if (p.kind === "keep") return null;
+        if (p.kind === "move") {
+            const a = this.areas.get(p.name);
+            Object.assign(a, { dim, cx, cz });
+            return null;
         }
-        const used = new Set([...this.byCam.values()].map((a) => a.name));
-        const name = this.names().find((n) => !used.has(n));
-        if (!name) return null;
-        this.byCam.set(camKey, { name, refs: 1 });
-        return { name, created: true };
+        if (p.kind === "share") this.areas.get(p.name).refs.add(holder);
+        else this.areas.set(p.name, { dim, cx, cz, refs: new Set([holder]) });
+        return held && held !== p.name ? this.release(holder, held) : null;
     }
-    /** → the area's name when this was the last reference (the caller removes it), else null. */
-    release(camKey) {
-        const held = this.byCam.get(camKey);
-        if (!held) return null;
-        if (--held.refs > 0) return null;
-        this.byCam.delete(camKey);
-        return held.name;
+    /** → the name when the last holder left (the caller removes the area), else null. */
+    release(holder, name) {
+        const a = name ? this.areas.get(name) : undefined;
+        if (!a) return null;
+        a.refs.delete(holder);
+        if (a.refs.size > 0) return null;
+        this.areas.delete(name);
+        return name;
+    }
+    /** A user removed it from outside (or it was refused on re-add): forget it. */
+    drop(name) {
+        this.areas.delete(name);
+    }
+    holdersOf(name) {
+        return [...(this.areas.get(name)?.refs ?? [])];
     }
 }
 
-/** Joystick → prev/next with hysteresis: |x| ≥ 0.6 enters a side, |x| ≤ 0.25 returns to the centre; one action per push.
- * Left is +x (verified on retail, F20): left = previous, right = next. */
+/** Joystick → prev/next: |x| ≥ 0.6 enters a side, |x| ≤ 0.25 returns to the centre; one action per push. Starts
+ * "unknown": a stick already held when the view opens must come back to the centre first. Left is +x (F20). */
 export function joystick(zone, x) {
+    if (zone === "unknown") return { zone: Math.abs(x) <= 0.25 ? "center" : "unknown", action: null };
     if (zone === "center") {
         if (x >= 0.6) return { zone: "left", action: "prev" };
         if (x <= -0.6) return { zone: "right", action: "next" };
         return { zone, action: null };
     }
+    // a flick straight to the other side between two readings counts too
+    if (zone === "left" && x <= -0.6) return { zone: "right", action: "next" };
+    if (zone === "right" && x >= 0.6) return { zone: "left", action: "prev" };
     if (Math.abs(x) <= 0.25) return { zone: "center", action: null };
     return { zone, action: null };
 }
 
 /** Exit reasons and the chat line each one says (null = silent). */
 export const EXIT_MESSAGES = {
-    jump: null, leave: null, command: "vcams.exit.released", damage: "vcams.exit.damage", death: null, respawn: null,
-    dimension: null, gamemode: null, cameraGone: "vcams.exit.camera_gone", monitorGone: "vcams.exit.monitor_gone",
-    noSignal: "vcams.exit.no_signal", reload: null,
+    jump: null, leave: null, command: "vcams.exit.released", self: null, damage: "vcams.exit.damage", death: null,
+    respawn: null, dimension: null, gamemode: null, cameraGone: "vcams.exit.camera_gone", monitorGone: "vcams.exit.monitor_gone",
+    signalLost: "vcams.exit.signal_lost", noArea: "vcams.exit.no_area", reload: null, reopen: null,
 };
 
+const UNCONFIRMED_RETRY = 100; // ticks without the chunk → re-add the area once
+/** A plan that ran no command (no area, or one we already hold / share): the camera can be shown at once if loaded. */
+const quick = (pl) => pl.kind === "none" || pl.kind === "keep" || pl.kind === "share";
+const UNCONFIRMED_GIVE_UP = 200; // → «signal lost»
+
 /**
- * The sessions. probe(camKey) → {exists, pose, near, loaded} is supplied by the engine (pure here):
- * exists = the block is still a registered camera; near = within the near radius of the viewer; loaded = the
- * server has the camera's chunk (getBlock defined). A camera needs an area unless it is near AND loaded.
+ * The sessions. probe(camKey) → {exists, pose, near, loaded, dim, cx, cz} comes from the engine: exists = still a
+ * registered camera the viewer may watch; near = close to the viewer; loaded = the server has its chunk.
  */
 export class Viewing {
     constructor({ budget = 4 } = {}) {
         this.pool = new AreaPool(budget);
-        this.sessions = new Map(); // playerId → {list, index, cam, area, source, since}
+        this.sessions = new Map(); // playerId → session
     }
     isViewing(id) {
         return this.sessions.has(id);
@@ -85,70 +137,103 @@ export class Viewing {
     session(id) {
         return this.sessions.get(id);
     }
-    /** Viewers of a monitor (its screen is on while > 0). */
     monitorViewers(monKey) {
         let n = 0;
         for (const s of this.sessions.values()) if (s.source?.kind === "monitor" && s.source.key === monKey) n++;
         return n;
     }
-    /** Areas for a camera: {area, created} | {area: null} (none needed or none free but loaded) | null (no signal). */
-    _area(camKey, p) {
-        if (p.near && p.loaded) return { area: null, created: false };
-        const got = this.pool.acquire(camKey);
-        if (got) return { area: got.name, created: got.created };
-        return p.loaded ? { area: null, created: false } : null;
-    }
     _bar(s) {
         return { do: "bar", key: "vcams.view.bar", cam: s.cam, index: s.index + 1, total: s.list.length };
     }
 
-    /** Start looking through list[index] (list = camera keys the viewer may pick, source = where they picked it). */
-    open(id, list, index, source, probe, now = 0) {
-        if (this.sessions.has(id)) return this.exit(id, "reopen").concat(this.open(id, list, index, source, probe, now));
-        const cam = list[index];
-        const p = cam ? probe(cam) : undefined;
+    /** Which area (if any) viewer `id` needs to watch camera p: {kind: "none"} | an AreaPool plan | null (no area free). */
+    plan(id, p) {
+        if (p.near && p.loaded) return { kind: "none", name: null };
+        return this.pool.plan(id, p.dim, p.cx, p.cz, this.sessions.get(id)?.area ?? null);
+    }
+
+    /**
+     * Start watching list[index]. `pl` = plan(id, p) whose command (if any) already succeeded; null = no area.
+     * Callers make sure the player isn't viewing yet (the engine exits first).
+     */
+    open(id, list, index, source, p, pl, now = 0) {
         if (!p?.exists) return [{ do: "say", key: "vcams.exit.camera_gone" }];
-        const a = this._area(cam, p);
-        if (!a) return [{ do: "say", key: "vcams.exit.no_signal" }];
-        const s = { list: [...list], index, cam, area: a.area, source, since: now };
+        if (!pl) return [{ do: "say", key: "vcams.exit.no_area" }];
+        const cam = list[index];
+        if (pl.kind !== "none") this.pool.commit(id, pl, p.dim, p.cx, p.cz, null);
+        const confirmed = quick(pl) && !!p.loaded;
+        const s = { list: [...list], index, cam, area: pl.name, source, since: now, confirmed, pose: p.pose, retried: false, waitFrom: now };
         this.sessions.set(id, s);
         /** @type {Effect[]} */
-        const fx = [{ do: "marker", area: a.area }];
-        if (a.created) fx.push({ do: "areaAdd", name: a.area, cam });
-        fx.push({ do: "fade", long: !!a.area }, { do: "camera", pose: p.pose, cam }, { do: "lock" }, { do: "hud" });
-        fx.push(a.area && a.created ? { do: "bar", key: "vcams.view.connecting", cam, index: index + 1, total: s.list.length } : this._bar(s));
+        const fx = [{ do: "fade" }];
+        if (confirmed) fx.push({ do: "camera", pose: p.pose, cam });
+        fx.push({ do: "lock" }, { do: "hud" }, { do: "marker" });
+        fx.push(confirmed ? this._bar(s) : { do: "bar", key: "vcams.view.connecting", cam, index: index + 1, total: s.list.length, notice: true });
         if (source?.kind === "monitor") fx.push({ do: "screen", key: source.key, on: true });
         return fx;
     }
 
-    /** Next (dir +1) / previous (dir -1) camera of the session's list, skipping cameras that are gone. */
-    step(id, dir, probe) {
+    /** The engine saw the camera's chunk loaded: show it. */
+    confirm(id) {
         const s = this.sessions.get(id);
-        if (!s) return [];
-        const n = s.list.length;
-        for (let k = 1; k < n; k++) {
-            const i = (((s.index + dir * k) % n) + n) % n;
-            const cam = s.list[i];
-            const p = probe(cam);
-            if (!p?.exists) continue;
-            const a = this._area(cam, p);
-            if (!a) return [{ do: "bar", key: "vcams.view.no_signal_cam", cam, index: i + 1, total: n }];
-            /** @type {Effect[]} */
-            const fx = [];
-            if (a.created) fx.push({ do: "areaAdd", name: a.area, cam });
-            fx.push({ do: "fade", long: !!(a.area && a.created) }, { do: "camera", pose: p.pose, cam });
-            const old = s.area ? this.pool.release(s.cam) : null;
-            s.index = i;
-            s.cam = cam;
-            s.area = a.area;
-            fx.push(this._bar(s), { do: "marker", area: a.area });
-            if (old && old !== a.area) fx.push({ do: "areaRemove", name: old });
-            return fx;
-        }
-        return [this._bar(s)]; // the only camera left: stay
+        if (!s || s.confirmed) return [];
+        s.confirmed = true;
+        return [{ do: "camera", pose: s.pose, cam: s.cam }, { do: "fade", reveal: true }, this._bar(s)];
     }
 
-    /** End the view (every exit path). `alive` = false when the player object is gone (left the game). */
+    /** Called every engine pass for an unconfirmed session: keep it black, retry the area once, then give up. */
+    waiting(id, now) {
+        const s = this.sessions.get(id);
+        if (!s || s.confirmed) return [];
+        const waited = now - s.waitFrom;
+        if (waited >= UNCONFIRMED_GIVE_UP || (!s.area && waited >= UNCONFIRMED_RETRY)) return this.exit(id, "signalLost");
+        if (waited >= UNCONFIRMED_RETRY && !s.retried && s.area) {
+            s.retried = true;
+            return [{ do: "areaReadd", name: s.area, cam: s.cam }, { do: "fade" }];
+        }
+        return [{ do: "fade" }];
+    }
+
+    /** The next candidate of a switch (dir ±1), skipping cameras that are gone. → {i, cam, p} or null. */
+    candidate(id, dir, probe) {
+        const s = this.sessions.get(id);
+        if (!s) return null;
+        const n = s.list.length;
+        const base = s.cursor ?? s.index; // after a «no signal» the next press goes past that camera
+        for (let k = 1; k < n; k++) {
+            const i = (((base + dir * k) % n) + n) % n;
+            if (i === s.index) continue;
+            const p = probe(s.list[i]);
+            if (p?.exists) return { i, cam: s.list[i], p };
+        }
+        return null;
+    }
+
+    /** Switch to candidate c with plan pl (its command already succeeded). pl null → stay, say «no signal» for it. */
+    step(id, c, pl, now = 0) {
+        const s = this.sessions.get(id);
+        if (!s) return [];
+        if (!c) return [this._bar(s)];
+        if (!pl) {
+            s.cursor = c.i;
+            return [{ do: "bar", key: "vcams.view.no_signal_cam", cam: c.cam, index: c.i + 1, total: s.list.length, notice: true }];
+        }
+        s.cursor = undefined;
+        const old = s.area;
+        let gone = null;
+        if (pl.kind === "none") gone = old ? this.pool.release(id, old) : null;
+        else gone = this.pool.commit(id, pl, c.p.dim, c.p.cx, c.p.cz, old);
+        Object.assign(s, { index: c.i, cam: c.cam, area: pl.name, pose: c.p.pose, retried: false, waitFrom: now });
+        s.confirmed = quick(pl) && !!c.p.loaded;
+        /** @type {Effect[]} */
+        const fx = [{ do: "fade" }];
+        if (s.confirmed) fx.push({ do: "camera", pose: c.p.pose, cam: c.cam }, this._bar(s));
+        else fx.push({ do: "bar", key: "vcams.view.connecting", cam: c.cam, index: c.i + 1, total: s.list.length, notice: true });
+        if (gone) fx.push({ do: "areaRemove", name: gone });
+        return fx;
+    }
+
+    /** End the view (every exit path). alive = false: the player is dead or gone — only world effects; the marker stays. */
     exit(id, reason, alive = true) {
         const s = this.sessions.get(id);
         if (!s) return [];
@@ -156,7 +241,7 @@ export class Viewing {
         /** @type {Effect[]} */
         const fx = alive ? [{ do: "clear" }, { do: "unlock" }, { do: "hudReset" }, { do: "barClear" }] : [];
         if (s.source?.kind === "monitor" && this.monitorViewers(s.source.key) === 0) fx.push({ do: "screen", key: s.source.key, on: false });
-        const gone = s.area ? this.pool.release(s.cam) : null;
+        const gone = s.area ? this.pool.release(id, s.area) : null;
         if (gone) fx.push({ do: "areaRemove", name: gone });
         if (alive) fx.push({ do: "markerDelete" });
         const msg = EXIT_MESSAGES[reason];
@@ -164,11 +249,19 @@ export class Viewing {
         return fx;
     }
 
-    /** The viewers of a camera that is gone / of a monitor that is gone → their exits. */
     viewersOfCamera(camKey) {
         return [...this.sessions].filter(([, s]) => s.cam === camKey).map(([id]) => id);
     }
     viewersFromMonitor(monKey) {
         return [...this.sessions].filter(([, s]) => s.source?.kind === "monitor" && s.source.key === monKey).map(([id]) => id);
+    }
+    /** A camera was unregistered: drop it from every session's list (the viewer on it exits separately). */
+    forget(camKey) {
+        for (const s of this.sessions.values()) {
+            const i = s.list.indexOf(camKey);
+            if (i < 0 || s.cam === camKey) continue;
+            s.list.splice(i, 1);
+            if (i < s.index) s.index--;
+        }
     }
 }

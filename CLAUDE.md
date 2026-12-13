@@ -44,9 +44,9 @@ Owner decisions:
 - Other agents (Codex …): `AGENTS.md` + `docs/agents/PROTOCOL.md`.
 
 ## Current version
-**v0.1.0** — scaffold (2026-12-12, `bedrock-addon-pipeline` skill) + stage-0/0b spikes; the blocks and items exist
-(looks, placement, drops), no scripted features yet.
-Nothing released. The pack icon is a placeholder (pixel-art camera).
+**v0.1.0** — in development on `feat/v0.1` (2026-12-12): blocks, items, recipes and the whole camera engine are
+implemented and reviewed (design critique + feature review, both folded in); nothing released. The pack icon is a
+placeholder (pixel-art camera). Owner questions Q1–Q3 (QUESTIONS.md) pending; their recommended defaults are in.
 
 ## Tech stack
 - `@minecraft/server` **2.1.0** + `@minecraft/server-ui` **2.0.0** (stable), `min_engine_version` 1.21.100.
@@ -68,7 +68,7 @@ src/behavior_pack/
   scripts/cams_engine.js   ← engine layer: registry, monitor/tablet/list forms, effects executor, input, safety exits,
                              polls (docs/v0.1-SPEC.md §4)
   scripts/commands.js      ← /vcams:status, /vcams:list, /vcams:release <player> (GameDirectors, cheatsRequired:false,
-                             own isAdmin guard)
+                             own isAdmin guard); /vcams:exit (Any: the caller's own view only)
   scripts/forms.js         ← server-ui layer: title+body+buttons, UserBusy retry, swappable classes for tests
   scripts/text.js          ← pure: RawMessage helpers, lines() "§r\n", pixel-font glyphs, durations with U+00A0
   blocks/v_cam.json        ← vcams:v_cam: traits placement_position (minecraft:block_face) + placement_direction
@@ -103,25 +103,21 @@ QUESTIONS.md               ← the in-game checklist (only what needs a screen) 
 ```
 
 ## Architecture
-- **Registry**: one world dynamic property per camera (`vcams:cam|<dim>|x|y|z` → `{"v":1,o,on,n,f,d}`: owner id + name,
-  number, placement states for far poses) and per monitor (`vcams:mon|…` → `{v,o,on}`). Registered on
-  `playerPlaceBlock`; unregistered on `playerBreakBlock`, `blockExplode`, and by a poll (every 40 ticks, a loaded
-  block of the wrong type on two polls ≥ 3 ticks apart; unloaded = unknown). Pistons can't move the blocks
-  (`minecraft:movable` immovable). Blocks placed by commands/structures stay unregistered (v0.1 limitation).
-- **Lists** (`visibleCameras`): tablet = own cameras (operators: all, `isAdmin`), monitor = its owner's cameras to
-  anyone, `/vcams:list` = all; same dimension only (others counted). Owners are matched by id, then by name (S2).
-  Forms: title + body + buttons with the `textures/items/vcams/v_cam` icon; rights/existence re-checked after the
-  answer.
-- **View** (`view.js` + executor): enter = marker → [area] → fade → `setCamera("minecraft:free")` → lock
-  Movement/Jump/Sneak (only those enabled; remembered) → `hideAllExcept([TouchControls])` → actionbar (refreshed
-  every 40 ticks) → monitor screen on. Switch (sneak, joystick ±) = new area before the camera, old after. Exit =
-  clear → unlock what we locked → HUD reset → monitor screen off → area removed → marker deleted. Exits: jump,
-  damage, death (+ clear again on respawn), respawn, dimension/game-mode change, camera/monitor gone, `/vcams:release`,
-  leave (area/screen only). Interactions, breaking and item use are cancelled for viewers. A far camera (> 32
-  blocks or chunk not loaded) gets a ticking area `vcams_v1…4` (refcounted per camera; budget 4; leftovers removed at
-  load); no free area and the chunk not loaded → «нет сигнала».
-- **Marker**: player property `vcams:view` = what we changed; on load, `/reload` and every spawn a player still
-  carrying it gets exactly that restored (never a blind unlock: other add-ons' locks stay).
+The authoritative description is `docs/v0.1-SPEC.md` §3–§4 (with the exit-path table). In short:
+- **Registry**: one world dynamic property per camera (`vcams:cam|<dim>|x|y|z` → `{"v":1,o,on,n,f,d}`) and monitor
+  (`vcams:mon|…` → `{v,o,on}`); registered on `playerPlaceBlock`, unregistered on break/explosion and by a cursor poll
+  (two wrong readings ≥ 3 ticks apart; unloaded = unknown). Blocks placed by commands/structures stay unregistered.
+- **Lists**: tablet = own cameras (+ «All cameras» for operators), monitor = its owner's cameras to anyone (any hand),
+  `/vcams:list` = all. Tablet taps: doors/containers/switches act normally unless sneaking. One pending list per
+  player; rights, the monitor and the camera re-checked after the answer; 20 per page.
+- **View** (`view.js` effects carried out by `cams_engine.js`): lock Movement/Jump/Sneak (only enabled ones), hide what
+  was visible except TouchControls, marker `vcams:view` = `{locked, hud, touch}`; jump / `/vcams:exit` / damage /
+  death / respawn / dimension / game mode / camera or monitor gone / de-op / `/vcams:release` end it; a dead or departed
+  player keeps the marker (restored at the next spawn). Far cameras: a shared ticking area (`vcams_v1…4`, gate:
+  refused → no view), the camera set only once the chunk is
+  loaded (short black fades meanwhile; 100 ticks → re-add, 200 → «сигнал потерян»). Actionbar: a steady line + notices.
+  A just-removed area name is avoided; when it can't be (a move, a re-add), its add runs 2 ticks later, is cancelled
+  if the area was removed meanwhile, and a late refusal ends the waiting views («нет зоны»).
 
 Patterns that worked (§4): logic in pure modules
 with no Minecraft imports + unit tests; before-events and command callbacks are read-only → writes, `form.show`,
@@ -216,6 +212,13 @@ players Members.
 - Simulated players: `interactWithBlock` on our monitor fires NO `playerInteractWithBlock` (the bots cover the tap);
   `useItemInSlot` fires `itemUse`; a teleport to another dimension did not end the view through
   `playerDimensionChange` → the engine also compares the viewer's dimension with the camera's every 10 ticks.
+- **BDS refuses `tickingarea add` of a name removed in the same tick** (retail walk, BDS 1.26.70.3, 2026-12-12: a
+  far-to-far switch lost both areas) → prefer a free name; re-add a just-removed name 2 ticks later.
+- Retail: an **empty-hand tap on the monitor** fires `playerInteractWithBlock` (S3); the tablet on a door opens the
+  door, on grass the list (rule B); `adb shell input keyevent` (SPACE, W) does NOT reach the game on this AVD → the
+  keyboard/gamepad exit is for the tester; `/vcams:exit` and the `getButtonState(Jump)` fallback cover it.
+- Setting the camera only after the chunk is loaded removes the content-log WARN «Placing the camera outside a loaded
+  and ticking chunk is not supported».
 - `system.runInterval(fn, 2)` + `system.currentTick % 10 === 0` never fires when the interval started on an odd tick
   → count the runs instead (bug found by the E2E, fixed).
 - `scene.sh` scenes can't be restarted in place (the console FIFO exists) and a restarted server can't be re-joined
