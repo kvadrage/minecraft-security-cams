@@ -299,6 +299,9 @@ players Members.
   → count the runs instead (bug found by the E2E, fixed).
 - `scene.sh` scenes can't be restarted in place (the console FIFO exists) and a restarted server can't be re-joined
   until the game restarts (playbook §15) — test restarts with BDS + bots, not the scene.
+- A Member's custom command with a `PlayerSelector` parameter: `@a`/`@s` are refused by the game itself
+  (`commands.generic.permission.selector`) before the callback runs (1.26.13.1 and 1.26.66.1); a plain player NAME is
+  refused the same way on 1.26.13.1 but reaches the callback on 1.26.66.1 → `/vcams:book <name>` checks rights itself.
 - Bot input flags (`*_raw` in `player_auth_input`) do NOT trigger `playerButtonInput` on BDS 1.26.66.1 (bedrock-protocol
   3.61.0) — test button input on the real client. bedrock-protocol's `update_client_input_locks` flag names are stale;
   the bits are `1 << InputPermissionCategory` (Movement 4, Sneak 32, Jump 64).
