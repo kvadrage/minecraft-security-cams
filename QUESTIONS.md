@@ -25,7 +25,7 @@ Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off
   a guest's bottom line; the «faces a block» warning (stone, double slab, sea lantern yes; grass, glass, carpet,
   copper bars and grates no);
 - real-client bots (cheats off, Members): the tablet's real form, the view packets, the damage exit, a real monitor
-  tap, a Member's `/vcams:list` refused, a Member typing `/vcams:exit`, the tablet on a chest opens the chest;
+  tap, a Member's `/vcams:cameras` refused, a Member typing `/vcams:exit`, the tablet on a chest opens the chest;
 - the retail game 1.26.70.3 on Android (emulator, touch), English and Russian: placement by touch, the tablet's
   «Watch/Смотреть» button, the list, the view and its actionbar, sneak / joystick switching, jump exit, the monitor's
   list and screen, a far camera (fade, area added and removed), the damage exit; after the v2 rework (2026-12-12): the
