@@ -1,7 +1,7 @@
 // src/behavior_pack/scripts/text.js — run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tr, cat, lines, BULLET, ARROW, NBSP, isPixelGlyph, durationParts, durationRaw, durationText, NS } from "../../src/behavior_pack/scripts/text.js";
+import { tr, cat, lines, argRaw, BULLET, ARROW, NBSP, isPixelGlyph, durationParts, durationRaw, durationText, NS } from "../../src/behavior_pack/scripts/text.js";
 
 test("RawMessage helpers", () => {
     assert.deepEqual(tr("a"), { translate: "a" });
@@ -29,4 +29,14 @@ test("durations: parts, plain text, RawMessage with a no-break space and unit ke
     assert.equal(durationText(1800), "1 min 30 s");
     assert.deepEqual(durationRaw(1800), { rawtext: [
         { text: `1${NBSP}` }, { translate: `${NS}.unit.min` }, { text: ` 30${NBSP}` }, { translate: `${NS}.unit.s` }] });
+});
+
+test("argRaw: {ticks} is a duration, {key} a lang key, a RawMessage stays, anything else is literal text", () => {
+    assert.deepEqual(argRaw({ ticks: 6000 }), durationRaw(6000));
+    assert.deepEqual(argRaw({ key: "vcams.opt.farLimit.off" }), { translate: "vcams.opt.farLimit.off" });
+    for (const m of [{ text: "x" }, { translate: "k" }, { rawtext: [] }]) assert.equal(argRaw(m), m);
+    assert.deepEqual(argRaw("vcams.exit.deop"), { text: "vcams.exit.deop" }); // a camera named like a key stays literal
+    assert.deepEqual(argRaw("50%s"), { text: "50%s" });
+    assert.deepEqual(argRaw(5), { text: "5" });
+    assert.deepEqual(argRaw(null), { text: "null" });
 });

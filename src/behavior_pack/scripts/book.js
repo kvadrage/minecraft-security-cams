@@ -12,7 +12,7 @@
 
 import { world, system, ItemStack } from "@minecraft/server";
 import { actionForm, messageForm, textForm, show } from "./forms.js";
-import { tr, txt, cat, lines, argRaw, BULLET, NS } from "./text.js";
+import { tr, txt, cat, lines, argRaw, durationRaw, BULLET, NS } from "./text.js";
 import { OPTIONS, optionById, defaults, perPlayerLimit } from "./settings.js";
 import { MAX_NAME } from "./names.js";
 import { howPages, HOW_TITLES, troubleLines, RECIPES, recipeGrid, recipeCounts, INGREDIENT, cardLines, BOOK_ICON } from "./book_content.js";
@@ -22,6 +22,7 @@ export const BOOK_GIVEN = "vcams:book_given"; // player property: true once the 
 const PAGE_TURN = "item.book.page_turn";
 const RETRY_EVERY = 40; // ticks: a full inventory is tried again
 const FIRST_GIVE_DELAY = 40; // ticks after the first spawn (the client is still loading the world before that)
+const SELF_GIVE_GAP = 600; // ticks between two /vcams:book for yourself (drop it, ask again: no stream of books)
 
 /**
  * @typedef {{
@@ -46,18 +47,41 @@ export function createBook(ctx) {
         try { p.playSound(PAGE_TURN, { volume: 0.6 }); } catch { /* cosmetic */ }
     };
 
+    /** Players with a page of the book on screen (or waiting to be shown): one page at a time per player. */
+    const reading = new Set();
+    /** Show one of the book's forms, marking the player as reading while it is pending. */
+    async function showPage(form, player) {
+        reading.add(player.id);
+        try {
+            return await show(form, player, log);
+        } finally {
+            reading.delete(player.id);
+        }
+    }
     /**
-     * An action form from buttons [{ text, icon, go }]; runs the chosen button's go().
+     * The book opened by an event (Read, a tap on a block or a camera): nothing new while one of the book's pages or a
+     * camera list is still pending for this player — a quick second tap would otherwise wait in the busy-retry loop and
+     * pop up again after the player closes the first page.
+     * @param {any} player @param {string} [key] a camera: its card instead of the main page
+     */
+    function openFromEvent(player, key) {
+        if (!player?.isValid || reading.has(player.id) || E.isBusy(player)) return;
+        return key ? openCard(player, key) : openMain(player);
+    }
+
+    /**
+     * An action form from buttons [{ text, icon, go }]; runs the chosen button's go() — detached, so an earlier page is
+     * not kept in memory while the next ones are read.
      * @param {any} player @param {any} title @param {any} body
      * @param {{ text: any, icon?: string, go: () => any }[]} buttons
      */
     async function menu(player, title, body, buttons) {
-        const r = await show(actionForm(title, body, buttons), player, log);
+        const r = await showPage(actionForm(title, body, buttons), player);
         if (!r || r.canceled || r.selection === undefined || !player.isValid) return;
         const b = buttons[r.selection];
         if (!b) return;
         turn(player);
-        await b.go();
+        Promise.resolve().then(() => b.go()).catch((e) => log(`V-Book: ${e}`));
     }
     const back = (go) => ({ text: tr(`${NS}.book.btn.back`), icon: BOOK_ICON.back, go });
     const bullets = (ls) => lines(...ls.map((l) => cat(BULLET, line(l))));
@@ -121,6 +145,8 @@ export function createBook(ctx) {
             }
             const legend = recipeCounts(r).flatMap(({ id, n }, i) => [i ? ", " : "", tr(INGREDIENT[id].letter), " — ", tr(INGREDIENT[id].name), ` ×${n}`]);
             body.push(cat("§7", ...legend, "§r"));
+            // when the recipe book shows it: any of the recipe's unlock items in the inventory
+            body.push(cat("§7", tr(`${NS}.recipe.unlock`), " ", ...r.unlock.flatMap((id, i) => [i ? " / " : "", tr(INGREDIENT[id].name)]), "§r"));
         }
         await menu(player, tr(`${NS}.book.btn.recipes`), lines(...body), [back(() => openMain(player))]);
     }
@@ -154,13 +180,18 @@ export function createBook(ctx) {
      * key is still that one. An error comes back in the label with the cleaned text to edit.
      */
     async function rename(player, key, shown, up, error, typed) {
+        const cur = E.cameraCard(key, player);
+        if (!cur || cur.rec.o !== shown.o || cur.rec.n !== shown.n) { // broken or replaced while the card was open
+            say(player, `${NS}.card.gone`);
+            return;
+        }
         if (!E.canSeeCard(player, key)) {
             say(player, `${NS}.cmd.no_access`);
             return;
         }
         const label = tr(`${NS}.rename.label`, String(MAX_NAME));
         const f = textForm(tr(`${NS}.rename.title`), error ? lines(tr(error), label) : label, tr(`${NS}.cam.name`, String(shown.n)), typed ?? shown.nm);
-        const r = await show(f, player, log);
+        const r = await showPage(f, player);
         if (!r || r.canceled || !player.isValid) return r?.canceled ? openCard(player, key, up) : undefined;
         const text = String(r.formValues?.[0] ?? "");
         const res = E.renameCamera(player, key, shown, text);
@@ -219,8 +250,8 @@ export function createBook(ctx) {
 
     async function confirmReset(player) {
         if (!ctx.isAdmin(player)) return;
-        const r = await show(messageForm(tr(`${NS}.settings.reset.title`), tr(`${NS}.settings.reset.body`),
-            tr(`${NS}.settings.reset.no`), tr(`${NS}.settings.reset.yes`)), player, log);
+        const r = await showPage(messageForm(tr(`${NS}.settings.reset.title`), tr(`${NS}.settings.reset.body`),
+            tr(`${NS}.settings.reset.no`), tr(`${NS}.settings.reset.yes`)), player);
         if (r && !r.canceled && r.selection === 1) {
             if (!ctx.isAdmin(player)) {
                 say(player, `${NS}.cmd.no_access`);
@@ -250,8 +281,8 @@ export function createBook(ctx) {
 
     async function confirmClose(player, v) {
         if (!ctx.isAdmin(player)) return;
-        const r = await show(messageForm(tr(`${NS}.closeview.title`), tr(`${NS}.closeview.body`, v.name, v.camName),
-            tr(`${NS}.closeview.no`), tr(`${NS}.closeview.yes`)), player, log);
+        const r = await showPage(messageForm(tr(`${NS}.closeview.title`), tr(`${NS}.closeview.body`, v.name, v.camName),
+            tr(`${NS}.closeview.no`), tr(`${NS}.closeview.yes`)), player);
         if (r && !r.canceled && r.selection === 1) {
             if (!ctx.isAdmin(player)) {
                 say(player, `${NS}.cmd.no_access`);
@@ -273,6 +304,7 @@ export function createBook(ctx) {
 
     // ── giving the book out ───────────────────────────────────────────────────────
     const pending = new Set(); // ids of players whose automatic book didn't fit (retried; not saved: the marker is)
+    const selfGivenAt = new Map(); // player id → tick of their last /vcams:book for themselves
     let errorWarned = false;
 
     /** Does the player carry a V-Book (inventory)? */
@@ -344,8 +376,16 @@ export function createBook(ctx) {
                 else if (by) say(by, `${NS}.book.have_other`, t.name);
                 continue;
             }
+            if (self) {
+                const wait = (selfGivenAt.get(t.id) ?? -1e9) + SELF_GIVE_GAP - system.currentTick;
+                if (wait > 0) {
+                    say(t, `${NS}.book.wait`, durationRaw(wait));
+                    continue;
+                }
+            }
             const r = addBook(t, false);
             if (r === "given") {
+                if (self) selfGivenAt.set(t.id, system.currentTick);
                 say(t, `${NS}.book.got`);
                 if (by && !self) say(by, `${NS}.book.given_to`, t.name);
                 if (!self) log(`V-Book given to ${t.name} by ${by?.name ?? "the console"}`);
@@ -364,7 +404,10 @@ export function createBook(ctx) {
                 try { autoGive(p); } catch (e) { log(`V-Book: ${e}`); }
             }, FIRST_GIVE_DELAY);
         });
-        world.afterEvents.playerLeave.subscribe((ev) => pending.delete(ev.playerId));
+        world.afterEvents.playerLeave.subscribe((ev) => {
+            pending.delete(ev.playerId);
+            reading.delete(ev.playerId);
+        });
         system.runInterval(() => {
             if (!pending.size) return;
             for (const p of world.getAllPlayers()) if (pending.has(p.id)) autoGive(p);
@@ -372,8 +415,8 @@ export function createBook(ctx) {
     }
 
     return {
-        subscribe, openMain, openCard, openSettings, openStatus, openAllCameras, openMine, giveCommand, autoGive, hasBook,
+        subscribe, openFromEvent, openMain, openCard, openSettings, openStatus, openAllCameras, openMine, giveCommand, autoGive, hasBook,
         // for the E2E build
-        _: { test, pending },
+        _: { test, pending, reading, selfGivenAt },
     };
 }

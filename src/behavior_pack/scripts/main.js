@@ -16,8 +16,8 @@ const log = (m) => console.warn(`${LOG} ${m}`);
 /** Operators are resolved lazily (isAdmin is defined below); so is the book (created right after the engine). */
 const engine = createEngine({
     isAdmin: (p) => isAdmin(p), log,
-    openBook: (p) => book.openMain(p),
-    openCard: (p, key) => book.openCard(p, key),
+    openBook: (p) => book.openFromEvent(p),
+    openCard: (p, key) => book.openFromEvent(p, key),
 });
 const book = createBook({ isAdmin: (p) => isAdmin(p), log, version: VERSION, engine });
 engine.subscribe(); // events may be subscribed in early execution; the engine ignores them until init()

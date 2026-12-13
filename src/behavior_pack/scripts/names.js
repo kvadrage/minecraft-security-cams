@@ -19,7 +19,8 @@ const QUOTES = new Map([["’", "'"], ["‘", "'"], ["‚", "'"], ["“", '"'], 
  *   "chars" (characters the game can't show were dropped — the player decides whether the rest is what they meant)
  */
 export function cleanName(raw) {
-    let s = String(raw ?? "").normalize("NFC");
+    // a real name is short: never look at more than 256 characters (a modded client could send megabytes)
+    let s = String(raw ?? "").slice(0, 256).normalize("NFC");
     let dropped = false;
     let out = "";
     const chars = [...s];

@@ -96,20 +96,23 @@ export const INGREDIENT = {
 
 /**
  * The approved recipes (owner decisions 5 and 12), as in recipes/*.json — tests/unit/book.test.mjs pins them.
- * `item` is the item's lang key (= its English name).
+ * `item` is the item's lang key (= its English name); `unlock`: the recipe book shows it once you carry any of these.
  */
 export const RECIPES = [
     {
         item: "V-Cam", pattern: [" I ", "IGI", " R "],
         key: { I: "minecraft:iron_ingot", G: "minecraft:glass_pane", R: "minecraft:redstone" },
+        unlock: ["minecraft:glass_pane", "minecraft:redstone"],
     },
     {
         item: "V-Monitor", pattern: ["IDI", "IGI", " R "],
         key: { I: "minecraft:iron_ingot", D: "minecraft:diamond", G: "minecraft:glass_pane", R: "minecraft:redstone" },
+        unlock: ["minecraft:glass_pane", "minecraft:redstone"],
     },
     {
         item: "V-Tablet", pattern: ["CGC", "CRC", "CDC"],
         key: { C: "minecraft:copper_ingot", G: "minecraft:glass_pane", R: "minecraft:redstone", D: "minecraft:diamond" },
+        unlock: ["minecraft:copper_ingot", "minecraft:redstone"],
     },
 ];
 

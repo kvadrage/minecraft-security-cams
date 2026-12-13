@@ -415,7 +415,8 @@ export function createEngine(ctx) {
         /** @type {{ text: any, icon?: string }[]} */
         const buttons = shown.map((c) => ({ text: c.own || scope !== "all" ? displayName(c.rec) : tr(`${NS}.cam.name_owner`, displayName(c.rec), c.rec.on), icon: ICON }));
         const more = pages > 1 ? buttons.push({ text: tr(`${NS}.list.more`) }) - 1 : -1;
-        const allBtn = scope === "own" && ctx.isAdmin(player) ? buttons.push({ text: tr(`${NS}.list.all_title`) }) - 1 : -1;
+        // the book's lists (opts.onPick) have no «All cameras» button: the book's main page has its own
+        const allBtn = scope === "own" && !opts.onPick && ctx.isAdmin(player) ? buttons.push({ text: tr(`${NS}.list.all_title`) }) - 1 : -1;
         const back = opts.back ? buttons.push({ text: tr(`${NS}.book.btn.back`), icon: "textures/ui/arrow_left" }) - 1 : -1;
         const close = buttons.length === 0 ? buttons.push({ text: tr(`${NS}.list.close`) }) - 1 : -1;
         busy.add(id);
@@ -427,10 +428,9 @@ export function createEngine(ctx) {
         }
         if (!r || r.canceled || r.selection === undefined || r.selection === close || !player.isValid) return;
         if (r.selection === back) return opts.back?.();
-        if (r.selection === more) return openList(player, scope, source, title, (page + 1) % pages, opts);
-        if (r.selection === allBtn) return openAll(player, opts.onPick ? opts : undefined);
         if (viewing.isViewing(id)) return; // a late answer while already watching: drop it
-        // re-check after the answer: the rights, the monitor (same owner as at the tap) and the camera may have changed
+        // re-check after the answer — also before the next page: the rights, the monitor (same owner as at the tap) and
+        // the camera may have changed
         const sc = scopeNow(player, scope);
         if (!sc) { safe(() => player.sendMessage(tr(`${NS}.cmd.no_access`))); return; }
         if (monitorScope && mons.get(scope.monitor)?.o !== scope.owner.id) {
@@ -441,11 +441,13 @@ export function createEngine(ctx) {
             safe(() => player.sendMessage(tr(`${NS}.monitor.owner_only`, scope.owner.name)));
             return;
         }
+        if (r.selection === more) return openList(player, scope, source, title, (page + 1) % pages, opts);
+        if (r.selection === allBtn) return openAll(player);
         const again = visibleCameras(viewer(), [...cams].map(([key, rec]) => ({ key, rec })), rights(sc)).list
             .filter((c) => allowed(player, c.rec, sc)).map((c) => c.key);
         const pick = shown[r.selection]?.key;
         if (!pick || !again.includes(pick)) {
-            safe(() => player.sendMessage(tr(`${NS}.exit.camera_gone`)));
+            safe(() => player.sendMessage(tr(opts.onPick ? `${NS}.card.gone` : `${NS}.exit.camera_gone`)));
             return;
         }
         if (opts.onPick) return opts.onPick(player, pick);
@@ -457,7 +459,7 @@ export function createEngine(ctx) {
     /** @param {any} player @param {{ onPick?: (p: any, key: string) => any, hint?: any, back?: () => any }} [opts] */
     function openAll(player, opts) {
         if (!ctx.isAdmin(player)) return;
-        openList(player, "all", { kind: "command" }, tr(`${NS}.list.all_title`), 0, opts);
+        return openList(player, "all", { kind: "command" }, tr(`${NS}.list.all_title`), 0, opts);
     }
     function openMonitor(player, key) {
         const rec = mons.get(key);
@@ -762,13 +764,14 @@ export function createEngine(ctx) {
     }
     /** Who watches what now (the operators' «status and views» page). */
     const viewers = () => [...viewing.sessions].map(([id, s]) => ({
-        id, name: live.get(id)?.player?.name ?? id, cam: s.cam, camName: camName(s.cam), far: !!s.area,
+        id, name: live.get(id)?.player?.name ?? id, cam: s.cam, camName: camName(s.cam, live.get(id)?.player), far: !!s.area,
     }));
     /** An operator closes someone's view from the book: only if they still watch (no full unstick, unlike release()). */
     function closeView(op, id) {
         if (!ctx.isAdmin(op) || !viewing.isViewing(id)) return false;
+        const name = live.get(id)?.player?.name ?? playerById(id)?.name ?? id; // read before endView drops the live entry
         endView(id, "command");
-        ctx.log(`view of ${live.get(id)?.player?.name ?? id} closed by ${op.name}`);
+        ctx.log(`view of ${name} closed by ${op.name}`);
         return true;
     }
 
@@ -832,7 +835,7 @@ export function createEngine(ctx) {
     return {
         subscribe, init, release, exitSelf, isViewing, counts, openList, openTablet, openAll, openMonitor,
         startView, stepView, endView,
-        applySettings, settings: () => ({ ...settings }), renameCamera, cameraCard, canSeeCard, viewers, closeView, camRules,
+        isBusy: (player) => busy.has(player.id), applySettings, settings: () => ({ ...settings }), renameCamera, cameraCard, canSeeCard, viewers, closeView, camRules,
         displayName, camName, monitorUsable, ownCount: (player) => [...cams.values()].filter((r) => owns(player, r)).length,
         // for the E2E build
         _: { cams, mons, viewing, live, probe, register, unregister, restoreMarker, MARKER, suspect, test, placedThisTick },

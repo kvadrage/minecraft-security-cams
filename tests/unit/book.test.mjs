@@ -106,6 +106,8 @@ test("the recipe page shows exactly the recipes in recipes/*.json (result ↔ th
         assert.ok(r, `no book recipe for ${f.result.item}`);
         const key = Object.fromEntries(Object.entries(f.key).map(([k, v]) => [k, typeof v === "string" ? v : v.item]));
         assert.deepEqual(recipeGrid(r), recipeGrid({ pattern: f.pattern, key }), `${r.item}: grid`);
+        assert.deepEqual(r.unlock, (f.unlock ?? []).map((u) => (typeof u === "string" ? u : u.item)), `${r.item}: the unlock list the page names`);
+        for (const id of r.unlock) assert.ok(INGREDIENT[id], `${r.item}: unlock item ${id} has a name on the page`);
     }
 });
 

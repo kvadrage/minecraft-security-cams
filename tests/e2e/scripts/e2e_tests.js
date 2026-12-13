@@ -1098,6 +1098,15 @@ test("book: the V-Book item; /vcams:book for yourself once, for others only by o
         await sleep(3);
         check("…typed again (also as @s): still one, «you already have a V-Book» twice", books(m) === 1 && chatWith(c0, m.name, "vcams.book.have").length === 2, chats.slice(c0));
         c0 = chats.length;
+        m.getComponent("minecraft:inventory").container.clearAll();
+        runAs(m, "vcams:book");
+        await sleep(3);
+        check("dropped and asked again within 30 s: no new book yet, «you can get another in …»", books(m) === 0 && chatWith(c0, m.name, "vcams.book.wait").length === 1, chats.slice(c0));
+        M.book._.selfGivenAt.delete(m.id);
+        runAs(m, "vcams:book");
+        await sleep(3);
+        check("…after the wait it comes", books(m) === 1);
+        c0 = chats.length;
         const n = runAs(m, "vcams:book @a");
         await sleep(3);
         check("a Member's /vcams:book @a (others) is refused with «only operators»; nobody gets a book", n <= 0 && books(x) === 0 && books(op) === 0 &&
@@ -1193,8 +1202,8 @@ test("book: the pages — a Member 4 buttons, an operator 7; every page renders;
         check("…the defaults: monitor for everyone, damage ends the view, far views for 10 min, 4 places", hasKey(h2?.body, "vcams.how.monitor.all") && hasKey(h3?.body, "vcams.how.view.damage_on") &&
             hasKey(h4?.body, "vcams.how.far.limit") && json(h4?.body).includes('"10') && hasKey(h4?.body, "vcams.how.far.slots"));
         const rec = r.shown.find((f) => hasKey(f.title, "vcams.book.btn.recipes")), tr_ = r.shown.find((f) => hasKey(f.title, "vcams.book.btn.trouble"));
-        check("the recipes page: all three items, the diamond, the letters and the game's own ingredient names", rec && ["V-Cam", "V-Monitor", "V-Tablet", "item.diamond.name", "item.copper_ingot.name",
-            "vcams.recipe.l.iron", "vcams.recipe.note"].every((k) => hasKey(rec.body, k)), rec?.body && json(rec.body).slice(0, 300));
+        check("the recipes page: all three items, the diamond, the letters, the game's own ingredient names, when each unlocks", rec && ["V-Cam", "V-Monitor", "V-Tablet", "item.diamond.name", "item.copper_ingot.name",
+            "vcams.recipe.l.iron", "vcams.recipe.note", "vcams.recipe.unlock"].every((k) => hasKey(rec.body, k)), rec?.body && json(rec.body).slice(0, 300));
         check("the troubleshooting page: /vcams:exit, signal, places, a blocked view, unregistered cameras, the cheats message",
             tr_ && ["vcams.trouble.stuck", "vcams.trouble.signal", "vcams.trouble.full", "vcams.trouble.blocked", "vcams.trouble.unregistered", "vcams.trouble.cheats"].every((k) => hasKey(tr_.body, k)));
         check("every scripted answer reached its form; the real builders accept every page", r.left === 0 && r.errors.length === 0, { left: r.left, errors: r.errors });
@@ -1378,7 +1387,18 @@ test("setting 5: a monitor for its owner and operators only — guests refused, 
         r = await drive(async () => M.engine.openMonitor(op, mk), [pressAt(0)]);
         await sleep(3);
         check("an operator still watches through it", E().viewing.isViewing(op.id));
-        M.engine.endView(op.id, "jump");
+        op.commandPermissionLevel = CommandPermissionLevel.Any;
+        await waitFor(() => !E().viewing.isViewing(op.id), 30, 1);
+        check("…until de-opped: the 10-tick check ends that view («only the owner…»)", !E().viewing.isViewing(op.id) && E().test.lastExit?.reason === "monitorOwner", E().test.lastExit);
+        makeOperator(op);
+        // a list of 21+ cameras has «More cameras »»: the next page is checked like a pick
+        for (let i = 0; i < 21; i++) camFor(own, 66 + i, 31);
+        setSettings({});
+        const c4 = chats.length, f4 = forms.length;
+        r = await drive(async () => M.engine.openMonitor(guest, mk), [(rec) => { setSettings({ monitor: "owner" }); return press("vcams.list.more")(rec); }]);
+        await sleep(3);
+        check("«More cameras »» after the switch to «owner and operators»: no next page, «only … and operators»", forms.length - f4 === 1 &&
+            chatWith(c4, guest.name, "vcams.monitor.owner_only").length === 1, { shown: forms.length - f4, chat: chats.slice(c4) });
         setSettings({});
         const c2 = chats.length;
         r = await drive(async () => M.engine.openMonitor(guest, mk), [(rec) => { setSettings({ monitor: "owner" }); return { canceled: false, selection: 0 }; }]);
@@ -1508,6 +1528,34 @@ test("book, operators: «Status and views» lists who watches and closes a view 
     }
 });
 
+test("book: one page at a time — a second tap while a page or a camera list is pending opens nothing", async () => {
+    scriptedStart();
+    try {
+        const p = spawnSim("vcams_bk_tap", 92, 8), op = spawnSim("vcams_bk_tap_op", 92, 12);
+        await sleep(5);
+        makeOperator(op);
+        answers = [];
+        const f0 = forms.length;
+        M.book.openFromEvent(p);
+        M.book.openFromEvent(p);
+        await sleep(3);
+        check("two taps in a row: one page shown", forms.length - f0 === 1, forms.length - f0);
+        await sleep(10);
+        const f1 = forms.length;
+        M.engine.openTablet(p);
+        await sleep(2);
+        M.book.openFromEvent(p);
+        await sleep(3);
+        check("a tap with the book while the tablet's list is pending opens nothing more", forms.length - f1 === 1, forms.length - f1);
+        await sleep(10);
+        const r = await drive(async () => M.book.openMine(op), []);
+        check("an operator's «My cameras» has no «All cameras» button (the book's main page has it)", r.shown[0] && !r.shown[0].buttons.some((b) => hasKey(b.text, "vcams.list.all_title")), r.shown[0]?.buttons);
+    } finally {
+        scriptedEnd();
+        removeSims();
+    }
+});
+
 test("view: a view opened within the jump grace keeps Jump locked as ours, and its end gives it back", async () => {
     try {
         const v = spawnSim("vcams_grace", 92, 2);
@@ -1580,8 +1628,12 @@ async function persistA() {
     await sleep(5);
     dim.getBlock({ x: 6, y: Y, z: 14 }).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }));
     M.engine._.register(dim.getBlock({ x: 6, y: Y, z: 14 }), owner);
+    const k = camKey("minecraft:overworld", 6, Y, 14), rec = M.engine._.cams.get(k);
+    const renamed = M.engine.renameCamera(owner, k, { o: rec?.o, n: rec?.n }, "Persist me");
+    M.engine.applySettings({ ...settingsDefaults(), farCams: "off", farSlots: "1", perPlayer: "5" }, { name: "e2e" });
     removeSims();
-    check("state saved", M.engine._.cams.has(camKey("minecraft:overworld", 6, Y, 14)));
+    check("state saved (a named camera; settings: far cameras off, 1 place, 5 cameras per player)", M.engine._.cams.has(k) && renamed.ok === true &&
+        String(world.getDynamicProperty("vcams:settings")).includes('"perPlayer":"5"'), { renamed, settings: world.getDynamicProperty("vcams:settings") });
     out({ done: true, phase: "A", passed: results.filter((r) => r.pass).length, failed: results.filter((r) => !r.pass).length });
 }
 async function persistB() {
@@ -1595,6 +1647,11 @@ async function persistB() {
     check("leftover vcams_v* ticking areas (v2, v7 beyond the budget, v3 in the nether) were removed at the load", removedOw && removedNe, { removedOw, removedNe });
     const rec = M.engine._.cams.get(camKey("minecraft:overworld", 6, -60, 14));
     check("the camera registry survived the restart (owner, number)", rec?.on === "vcams_persist" && rec?.n >= 1, rec);
+    check("…and the camera's own name", rec?.nm === "Persist me", rec);
+    const s = M.engine.settings();
+    check("the settings were read back and applied at the load (far cameras off, 1 place, 5 cameras per player)", s.farCams === "off" && s.farSlots === "1" &&
+        s.perPlayer === "5" && M.engine._.viewing.farOn === false && M.engine._.viewing.pool.limit === 1, { s, farOn: M.engine._.viewing.farOn, limit: M.engine._.viewing.pool.limit });
+    M.engine.applySettings(settingsDefaults(), { name: "e2e" });
     check("system.currentTick continued after the restart", saved && system.currentTick > saved.tick, { saved, now: system.currentTick });
     out({ done: true, phase: "B", passed: results.filter((r) => r.pass).length, failed: results.filter((r) => !r.pass).length });
 }

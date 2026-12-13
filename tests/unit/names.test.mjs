@@ -71,3 +71,9 @@ test("shortName keeps short names and ends shortened ones with «…»", () => {
     assert.equal(shortName("Front door left", 11), "Front door…");
     assert.equal([...shortName("Ж".repeat(20), 12)].length, 12);
 });
+
+test("cleanName looks at no more than 256 characters (a modded client can send megabytes)", () => {
+    const r = cleanName("a".repeat(1_000_000));
+    assert.equal(r.error, "too_long");
+    assert.equal(r.name.length, 256);
+});

@@ -98,6 +98,15 @@ test("lang values don't start or end with a space (Bedrock may trim them)", () =
     for (const code of LANGS) for (const [k, v] of readLang(code)) assert.equal(v, v.trim(), `${code} ${k}`);
 });
 
+test("a number and its unit never part: «30 s», «10 min», «32 blocks» use a no-break space (U+00A0)", () => {
+    for (const code of LANGS) {
+        for (const [key, value] of readLang(code)) {
+            const bad = value.match(/\d (s|min|h|blocks?|с|мин|ч|блок\S*)(?![\p{L}])/u);
+            assert.ok(!bad, `${code}: ${key}: "${bad?.[0]}" needs a no-break space between the number and the unit`);
+        }
+    }
+});
+
 test("texts use only characters the game's pixel font has (one other glyph turns a whole page into a thin font)", () => {
     for (const code of LANGS) {
         for (const [k, v] of readLang(code)) assert.deepEqual([...v].filter((ch) => !isPixelGlyph(ch)), [], `${code} ${k}`);
