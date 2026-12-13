@@ -38,6 +38,21 @@ test("records: round trip with a version; anything malformed decodes to undefine
     assert.ok(encodeCam(placed).length < 120);
 });
 
+test("records: a camera's own name (decision 14) is cleaned on write and on read, empty names aren't stored", () => {
+    const named = { o: "1", on: "S", n: 2, f: "up", d: "west", nm: "Front door" };
+    assert.deepEqual(decodeCam(encodeCam(named)), named);
+    assert.equal(JSON.parse(encodeCam({ ...named, nm: "§aGate∙x" })).nm, "Gatex");
+    assert.equal("nm" in JSON.parse(encodeCam({ ...named, nm: "   " })), false);
+    assert.equal("nm" in decodeCam(encodeCam({ o: "1", on: "S", n: 2 })), false);
+    // a record written by something else: the name is cleaned and capped on read
+    assert.equal(decodeCam(JSON.stringify({ v: 1, o: "1", on: "S", n: 3, nm: `§l${"Ж".repeat(40)}` })).nm, "Ж".repeat(20));
+    assert.equal("nm" in decodeCam(JSON.stringify({ v: 1, o: "1", on: "S", n: 3, nm: 7 })), false);
+    // a v0.1 reader (no nm in its codec) would still accept this record: v stays 1, the known fields are unchanged
+    const r = JSON.parse(encodeCam({ ...named, nm: "Ж".repeat(20) }));
+    assert.equal(r.v, 1);
+    assert.ok(encodeCam({ ...named, nm: "Ж".repeat(20) }).length < 220, "a record stays small");
+});
+
 test("nextNumber: the smallest free positive integer", () => {
     assert.equal(nextNumber([]), 1);
     assert.equal(nextNumber([1, 2, 3]), 4);

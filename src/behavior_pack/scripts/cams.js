@@ -3,6 +3,8 @@
 // `vcams:mon|…`, value = versioned JSON. Owners are matched by player id first, then by name (spike S2: a real
 // player keeps the same id across a rejoin, offline players get a new id on every join; gamertags are unique).
 
+import { storedName } from "./names.js";
+
 export const CAM_PREFIX = "vcams:cam|";
 export const MON_PREFIX = "vcams:mon|";
 export const RECORD_VERSION = 1;
@@ -28,13 +30,16 @@ export function parseKey(key) {
 const FACES = new Set(["north", "south", "east", "west", "up", "down"]);
 const CARDINALS = new Set(["north", "south", "east", "west"]);
 /**
- * A camera record: {v, o (owner id), on (owner name), n (number ≥ 1), f (block_face), d (cardinal_direction)}.
- * f and d are the placement states: a far camera's chunk isn't loaded, so its pose must come from the record.
+ * A camera record: {v, o (owner id), on (owner name), n (number ≥ 1), f (block_face), d (cardinal_direction),
+ * nm (its own name, optional — decision 14)}. f and d are the placement states: a far camera's chunk isn't loaded,
+ * so its pose must come from the record. nm is cleaned (names.js) on write and on read; v0.1 readers skip it.
  */
 export function encodeCam(rec) {
     const out = { v: RECORD_VERSION, o: String(rec.o), on: String(rec.on), n: int(rec.n) };
     if (FACES.has(rec.f)) out.f = rec.f;
     if (CARDINALS.has(rec.d)) out.d = rec.d;
+    const nm = storedName(rec.nm);
+    if (nm) out.nm = nm;
     return JSON.stringify(out);
 }
 export function decodeCam(json) {
@@ -44,6 +49,8 @@ export function decodeCam(json) {
     const rec = { o: r.o, on: r.on, n: r.n };
     if (FACES.has(r.f)) rec.f = r.f;
     if (CARDINALS.has(r.d)) rec.d = r.d;
+    const nm = storedName(r.nm);
+    if (nm) rec.nm = nm;
     return rec;
 }
 /** The block states a record remembers (for viewPose / mountOf). */
