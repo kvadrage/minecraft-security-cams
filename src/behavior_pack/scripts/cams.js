@@ -137,8 +137,8 @@ export const isInteractiveBlock = (typeId, hasInventory) => hasInventory || INTE
  * «Faces a block»: blocks a camera sees through or past (glass, panes, bars, grates, fences, carpets, small things a ray
  * may still hit) don't warn; full cubes whose names look like those (double slabs, the sea lantern) do.
  */
-const SEE_THROUGH = /glass|_pane$|_bars$|grate$|fence|(^|_)chain$|lantern$|candle|^scaffolding$|carpet$|^snow_layer$|_slab$|rail$|pressure_plate$|button$|^lever$|sign$|banner$|torch$|skull$|head$|flower_pot$|^end_rod$|^lightning_rod$/;
-const FULL_LOOKALIKE = /double_slab$|^sea_lantern$/;
+const SEE_THROUGH = /glass|_pane$|_bars$|grate$|fence|(^|_)chain$|lantern$|candle|^scaffolding$|carpet$|^snow_layer$|_slab$|rail$|pressure_plate$|button$|^lever$|sign$|banner$|torch$|skull$|head$|flower_pot$|^end_rod$|lightning_rod$/;
+const FULL_LOOKALIKE = /double|^sea_lantern$/; // every «double» id is a full double slab (incl. double_cut_copper_slab)
 export const isSeeThrough = (typeId) => {
     const n = String(typeId).replace(/^.*:/, "");
     return !FULL_LOOKALIKE.test(n) && SEE_THROUGH.test(n);

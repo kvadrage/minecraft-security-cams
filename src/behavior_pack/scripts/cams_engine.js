@@ -32,8 +32,9 @@ export function createEngine(ctx) {
     const mons = new Map(); // monKey → record
     const viewing = new Viewing({ budget: 4 });
     const live = new Map(); // playerId → {player, locked, hud, touch, zone, bar, connecting, notice, scope}
-    /** E2E seam (never set in play): hold the confirmation of far views, to test what happens while one connects. */
-    const test = { holdConfirm: false };
+    /** E2E seam (never set in play): hold the confirmation of far views, to test what happens while one connects;
+     * lastExit records the reason that reached endView (which event ended a view). */
+    const test = { holdConfirm: false, lastExit: /** @type {any} */ (null) };
     /** The bottom line now: a live notice, else «Connecting…» while unconfirmed, else the steady line. */
     const barText = (st, sess, now) => (st.notice && st.notice.until > now ? st.notice.msg : sess && !sess.confirmed && st.connecting ? st.connecting : st.bar);
     const areaDim = new Map(); // area name → dimension id
@@ -314,6 +315,7 @@ export function createEngine(ctx) {
         run(player, id, viewing.step(id, c, pl, system.currentTick));
     }
     function endView(id, reason) {
+        if (viewing.isViewing(id)) test.lastExit = { id, reason, tick: system.currentTick };
         const p = playerById(id);
         const dead = p && safe(() => (p.getComponent("minecraft:health")?.currentValue ?? 1) <= 0);
         if (p && !dead && reason !== "death") run(p, id, viewing.exit(id, reason), reason);

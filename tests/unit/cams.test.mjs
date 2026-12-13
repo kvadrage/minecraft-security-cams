@@ -141,8 +141,10 @@ test("isSeeThrough: glass, panes, bars, grates, fences, carpets… don't make «
     for (const id of ["minecraft:glass", "minecraft:white_stained_glass_pane", "minecraft:iron_bars", "minecraft:copper_bars",
         "minecraft:waxed_oxidized_copper_bars", "minecraft:copper_grate", "minecraft:oak_fence", "minecraft:oak_fence_gate",
         "minecraft:chain", "minecraft:lantern", "minecraft:white_carpet", "minecraft:stone_slab", "minecraft:oak_sign",
-        "minecraft:torch", "minecraft:flower_pot", "minecraft:rail"]) assert.equal(isSeeThrough(id), true, id);
+        "minecraft:torch", "minecraft:flower_pot", "minecraft:rail", "minecraft:lightning_rod",
+        "minecraft:waxed_oxidized_lightning_rod"]) assert.equal(isSeeThrough(id), true, id);
     for (const id of ["minecraft:stone", "minecraft:smooth_stone_double_slab", "minecraft:oak_double_slab", "minecraft:sea_lantern",
+        "minecraft:double_cut_copper_slab", "minecraft:waxed_oxidized_double_cut_copper_slab",
         "minecraft:decorated_pot", "minecraft:oak_leaves", "minecraft:cobblestone_wall", "minecraft:chain_command_block",
         "minecraft:dirt"]) assert.equal(isSeeThrough(id), false, id);
 });

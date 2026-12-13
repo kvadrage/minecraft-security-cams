@@ -189,8 +189,9 @@ function proveChat(p) {
     return CHAT.ok;
 }
 const chatWith = (from, name, key) => chats.slice(from).filter((c) => c.player === name && hasKey(c.message, key));
-// the bottom line (ScreenDisplay.setActionBar: not per player — the checks filter by content) and the add-on's
-// ticking-area commands (Dimension.runCommand), proven by probes like the chat
+// the bottom line (ScreenDisplay.setActionBar: not per player — the checks slice from their own start and filter by
+// content; proven by proveBars like the chat) and the add-on's ticking-area commands (Dimension.runCommand: no probe —
+// the checks that read them need captured commands, so a broken capture fails them)
 const bars = [], areaCmds = [];
 const WRAP = { bar: undefined, cmd: undefined, ok: false };
 function captureBarsAndAreas(on) {
@@ -198,7 +199,7 @@ function captureBarsAndAreas(on) {
         if (on && !WRAP.bar) {
             const ob = ScreenDisplay.prototype.setActionBar, oc = Dimension.prototype.runCommand;
             ScreenDisplay.prototype.setActionBar = function (m, ...rest) {
-                try { if (hasKey(m, "vcams.view.bar") || hasKey(m, "vcams.view.connecting") || hasKey(m, "vcams.view.time_warning") || hasKey(m, "vcams_test.probe")) bars.push({ message: m, tick: system.currentTick }); } catch { /* */ }
+                try { if (["vcams.view.bar", "vcams.view.connecting", "vcams.view.time_warning", "vcams.view.no_signal_cam", "vcams_test.probe"].some((k) => hasKey(m, k))) bars.push({ message: m, tick: system.currentTick }); } catch { /* */ }
                 return ob.call(this, m, ...rest);
             };
             Dimension.prototype.runCommand = function (c, ...rest) {
@@ -468,8 +469,8 @@ test("cams: placing registers a camera (owner, number, placement states); breaki
         cmd(`summon tnt ${tx} ${Y} ${tz + 1}`);
         const gone = await waitFor(() => dim.getBlock({ x: tx, y: Y, z: tz })?.typeId !== CAM, 160, 1);
         const sameTick = E().cams.has(kt);
-        await sleep(3); // after-events come at the end of the tick; the poll would need two readings ~40 ticks apart
-        check("an explosion unregisters the camera within 3 ticks (blockExplode, not the poll)", !!gone && !E().cams.has(kt),
+        await sleep(2); // after-events come at the end of the tick; the poll needs two readings ≥ 3 ticks apart
+        check("an explosion unregisters the camera within 2 ticks (blockExplode: the poll can't be that fast)", !!gone && !E().cams.has(kt),
             { gone: !!gone, registeredInTheSameTick: sameTick, registered: E().cams.has(kt) });
         cmd(`fill ${tx - 5} -63 ${tz - 5} ${tx + 5} -62 ${tz + 5} dirt`);
         cmd(`fill ${tx - 5} -61 ${tz - 5} ${tx + 5} -61 ${tz + 5} grass_block`);
@@ -636,8 +637,8 @@ test("view: picking a camera locks the player and hides the HUD; jump, damage an
         await sleep(2);
         breaker.breakBlock({ x: 26, y: Y, z: 4 }, Direction.Up);
         const broke = await waitFor(() => dim.getBlock({ x: 26, y: Y, z: 4 })?.typeId !== CAM, 60, 1);
-        await waitFor(() => !E().cams.has(k1) && !E().viewing.isViewing(v.id), 5, 1); // the after-event: end of the tick
-        check("V4b a camera broken by another player under its viewer: unregistered and the view ends within 5 ticks", w4 && !!broke &&
+        await sleep(2); // the after-event comes at the end of the tick; the poll needs two readings ≥ 3 ticks apart
+        check("V4b a camera broken by another player under its viewer: unregistered within 2 ticks (playerBreakBlock) and the view ends", w4 && !!broke &&
             !E().cams.has(k1) && !E().viewing.isViewing(v.id), { w4, broke: !!broke, reg: E().cams.has(k1), viewing: E().viewing.isViewing(v.id) });
         check("V4b …with «the camera is gone»", CHAT.ok && chatWith(c4, v.name, "vcams.exit.camera_gone").length === 1, chats.slice(c4));
     } finally {
@@ -765,6 +766,8 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         check("F7 the limit ends the view and frees the area", !E().viewing.isViewing(b.id) && pool.inUse() === 0 &&
             enabled(b, "Movement") === true, pool.inUse());
         check("F7 …and says so", CHAT.ok && chatWith(c7, b.name, "vcams.exit.time_limit").length === 1, chats.slice(c7));
+        check("F7 one warning in all (the switch didn't warn again)", CHAT.ok && chatWith(c7, b.name, "vcams.view.time_warning_chat").length === 1,
+            chatWith(c7, b.name, "vcams.view.time_warning_chat").length);
         E().viewing.farLimit = lim0;
         E().viewing.farWarn = warn0;
         // F8: a view still connecting gets the loop's checks too (here: a de-op) and keeps «Connecting…» on the bottom line
@@ -776,6 +779,21 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         const conn = bars.slice(b8).filter((x) => hasKey(x.message, "vcams.view.connecting")).length;
         check("F8 a connecting view keeps «Connecting…» on the bottom line (refreshed)", WRAP.ok && s8?.confirmed === false && conn >= 2,
             { confirmed: s8?.confirmed, connecting: conn });
+        // F8b: a «no signal» notice during the connection ends after 60 ticks — then «Connecting…» again, not another line
+        M.engine.startView(a, [fk2], 0, { kind: "tablet" }, "own"); // a shares b's area: b can't move it
+        pool.budget = 0; // and no free name either: the switch gets «no signal»
+        E().viewing.session(b.id).list.push(fk1); // a second camera that needs another area
+        M.engine.stepView(b, +1);
+        const noSig = bars.slice(b8).some((x) => hasKey(x.message, "vcams.view.no_signal_cam"));
+        M.engine.endView(a.id, "jump"); // a only had to share the area at the switch; its own bottom lines would mix in
+        const nb = bars.length;
+        await sleep(110); // the notice lasts 60 ticks; refreshes every 40
+        // b watches a's camera as a guest: its lines carry the owner's name (the capture isn't per player)
+        const later = bars.slice(nb).map((x) => x.message).filter((m) => hasKey(m, "vcams.cam.name_owner"));
+        check("F8b after a «no signal» notice, a connecting view shows «Connecting…» again", WRAP.ok && noSig && E().viewing.session(b.id)?.cam === fk2 &&
+            later.length > 0 && hasKey(later.at(-1), "vcams.view.connecting"), { noSig, last: later.at(-1) ?? null });
+        pool.budget = budget0;
+        E().viewing.session(b.id).waitFrom = system.currentTick; // keep it from giving up while the de-op is checked
         b.commandPermissionLevel = CommandPermissionLevel.Any;
         await waitFor(() => !E().viewing.isViewing(b.id), 20, 1);
         check("F8 …and a de-op still ends it (the 10-tick check runs for connecting views)", !E().viewing.isViewing(b.id) &&
@@ -787,13 +805,24 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         const area9 = E().viewing.session(a.id)?.area;
         check("F9 setup: the second viewer shares the first one's area", !!area9 && E().viewing.session(b.id)?.area === area9 && pool.inUse() === 1,
             { a: E().viewing.session(a.id)?.area, b: E().viewing.session(b.id)?.area });
+        for (const sim of [a, b]) E().viewing.session(sim.id).confirmed = false; // both still waiting (the hold keeps it)
         const k9 = areaCmds.length;
         for (const sim of [a, b]) E().viewing.session(sim.id).waitFrom -= 100; // both have waited 100 ticks for the chunk
         await sleep(15);
         const re = areaCmds.slice(k9).map((x) => x.c);
-        check("F9 one re-add for both viewers, around the first camera (400), not the second's (416)",
-            re.filter((c) => c === `tickingarea remove ${area9}`).length === 1 &&
-            re.filter((c) => c.startsWith("tickingarea add ")).length === 1 && re.some((c) => c.startsWith("tickingarea add circle 400 ")), re);
+        check("F9 one re-add for both viewers waiting on one area", re.filter((c) => c === `tickingarea remove ${area9}`).length === 1 &&
+            re.filter((c) => c.startsWith("tickingarea add ")).length === 1, re);
+        // the place: now only the second viewer (camera 416) is due — its re-add must still go around 400
+        for (const sim of [a, b]) E().viewing.session(sim.id).waitFrom = system.currentTick;
+        await sleep(105); // past the one-re-add-per-area gap (100 ticks)
+        const sb = E().viewing.session(b.id);
+        sb.retried = false;
+        sb.waitFrom = system.currentTick - 100;
+        const k9b = areaCmds.length;
+        await sleep(15);
+        const re2 = areaCmds.slice(k9b).map((x) => x.c);
+        check("F9 a re-add goes around the place the area was added for (400), not the waiting viewer's camera (416)",
+            re2.some((c) => c.startsWith("tickingarea add circle 400 ")) && !re2.some((c) => c.startsWith("tickingarea add circle 416 ")), re2);
         E().test.holdConfirm = false;
         M.engine.endView(a.id, "jump");
         M.engine.endView(b.id, "jump");
@@ -876,10 +905,13 @@ test("view exits: the monitor screen, /vcams:release, game-mode change, another 
         // V10: a lethal hit while watching: handled like a death (world effects only, the marker kept until the respawn)
         await sleep(5);
         check("V10 watching again", await watch());
+        E().test.lastExit = null;
         v.applyDamage(1000);
         await waitFor(() => !E().viewing.isViewing(v.id), 20, 1);
         check("V10 a lethal hit ends the view as at death: the marker stays until the respawn", !E().viewing.isViewing(v.id) &&
             v.getDynamicProperty(E().MARKER) !== undefined, v.getDynamicProperty(E().MARKER));
+        info("V10 the event that ended the view (critique spike C4)", E().test.lastExit);
+        check("V10 …ended by the hit itself (entityHurt sees the player dead), not by a later death event", E().test.lastExit?.reason === "damage", E().test.lastExit);
         try { v.respawn(); } catch (e) { info("respawn", String(e)); }
         await sleep(10);
         check("V10 the respawn restores the controls and the HUD, and deletes the marker", enabled(v, "Movement") === true &&
@@ -902,9 +934,13 @@ test("exit by command and stale answers: /vcams:exit by the viewer; a monitor br
         const monPlaced = await placeOnFloor(v, MONITOR, 23, 14);
         const monK = monKey(OW, 23, Y, 14);
         check("setup: the monitor is placed and registered", monPlaced && E().mons.has(monK));
+        const b1 = bars.length;
         await drive(async () => M.engine.openTablet(v), [pressAt(0)]);
         await sleep(3);
         check("X1 watching", E().viewing.isViewing(v.id));
+        const ownBar = bars.slice(b1).filter((b) => hasKey(b.message, "vcams.view.bar")).at(-1);
+        check("Q3 an owner's own camera: the bottom line names no owner", WRAP.ok && !!ownBar && !hasKey(ownBar.message, "vcams.cam.name_owner"),
+            ownBar?.message ?? null);
         const n = runAs(v, "vcams:exit");
         await waitFor(() => !E().viewing.isViewing(v.id), 20, 1);
         check("X1 /vcams:exit ends the caller's own view and gives the controls back", n > 0 && !E().viewing.isViewing(v.id) && enabled(v, "Movement") === true, n);
@@ -927,12 +963,14 @@ test("exit by command and stale answers: /vcams:exit by the viewer; a monitor br
         // X4: a monitor broken under its viewer (by a command: the poll notices it) ends the view
         const mon2 = await placeOnFloor(v, MONITOR, 26, 14);
         const monK2 = monKey(OW, 26, Y, 14);
+        const b4 = bars.length;
         await drive(async () => M.engine.openMonitor(g, monK2), [pressAt(0)]);
         await sleep(3);
         const x4 = mon2 && E().viewing.session(g.id)?.source?.key === monK2;
         await sleep(45); // a refresh of the bottom line (every 40 ticks)
-        const guestBar = bars.filter((b) => hasKey(b.message, "vcams.view.bar") && hasKey(b.message, "vcams.cam.name_owner")).at(-1);
-        check("Q3 a guest's bottom line names the camera's owner («Camera 1 ∙ owner ∙ 1 of 1»)", WRAP.ok && !!guestBar && json(guestBar.message).includes(v.name),
+        const guestBar = bars.slice(b4).filter((b) => hasKey(b.message, "vcams.view.bar")).at(-1);
+        check("Q3 a guest's bottom line names the camera's owner («Camera 1 ∙ owner ∙ 1 of 1»)", WRAP.ok && !!guestBar &&
+            hasKey(guestBar.message, "vcams.cam.name_owner") && json(guestBar.message).includes(v.name),
             guestBar?.message ?? bars.slice(-3).map((b) => b.message));
         const c4 = chats.length;
         cmd("setblock 26 -60 14 air");

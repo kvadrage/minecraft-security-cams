@@ -148,7 +148,7 @@ export class Viewing {
         for (const s of this.sessions.values()) if (s.source?.kind === "monitor" && s.source.key === monKey) n++;
         return n;
     }
-    /** The steady bottom line; after the far-view warning it IS the warning (until the end, whatever is switched). */
+    /** The steady bottom line; after the far-view warning it IS the warning (until the end, or a switch to a near camera). */
     _bar(s) {
         return { do: "bar", key: s.warned ? "vcams.view.time_warning" : "vcams.view.bar", cam: s.cam, index: s.index + 1, total: s.list.length };
     }

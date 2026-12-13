@@ -55,7 +55,7 @@ Requires Bedrock **1.21.100** or newer. No experiments, no cheats.
 
 ```
 npm install                     # typings (tsc only; the game needs nothing)
-npm test                        # unit tests: camera records and lists, the view state machine, lang files, names, recipes, RP assets
+npm test                        # unit tests: camera records and lists, the view state machine, lang files, names, text helpers, recipes, RP assets
 npm run typecheck
 tests/e2e/run.sh                # headless BDS 1.26.13.1 in Docker: full suite + restart
 tests/e2e/run.sh --nocheats     # cheats off

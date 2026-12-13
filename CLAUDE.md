@@ -126,7 +126,8 @@ The authoritative description is `docs/v0.1-SPEC.md` §3–§4 (with the exit-pa
   if the area was removed meanwhile, and a late refusal ends the waiting views («нет зоны»). A switch the world has no
   slot for moves the viewer's own area; a re-add goes to the area's own place, once per area. The bottom line names
   the owner of someone else's camera. A far view closes after 10 minutes in a row (owner decision 10: `timeCheck` in
-  view.js, a notice + a chat line 30 s before; far → far keeps the clock, a near camera stops it).
+  view.js: 30 s before, the steady bottom line becomes «… ∙ скоро закроется» + a chat line; far → far keeps the clock,
+  a near camera stops and resets it).
 
 Patterns that worked (§4): logic in pure modules
 with no Minecraft imports + unit tests; before-events and command callbacks are read-only → writes, `form.show`,
@@ -242,6 +243,8 @@ players Members.
   in-game Settings have no Language); restore English (United States) after a walk.
 - Setting the camera only after the chunk is loaded removes the content-log WARN «Placing the camera outside a loaded
   and ticking chunk is not supported».
+- A lethal hit (BDS 1.26.13.1 / 1.26.66.1 / 1.26.70.3, E2E V10): `entityHurt` comes before `entityDie` and the
+  player's health already reads ≤ 0 → the view is ended by the hit (reason «damage»), detached, as at death.
 - `system.runInterval(fn, 2)` + `system.currentTick % 10 === 0` never fires when the interval started on an odd tick
   → count the runs instead (bug found by the E2E, fixed).
 - `scene.sh` scenes can't be restarted in place (the console FIFO exists) and a restarted server can't be re-joined
