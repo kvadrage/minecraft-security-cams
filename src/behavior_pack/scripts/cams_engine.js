@@ -23,6 +23,11 @@ const LOCKS = ["Movement", "Jump", "Sneak"];
 const NEAR = 32; // blocks: a camera this close whose chunk is loaded needs no ticking area
 const AREA_RADIUS = 2; // chunks (F9)
 const JOY = 2, VIEW_CHECK = 10, BAR_REFRESH = 40, TAP_GAP = 10, JUMP_GRACE = 6, NOTICE_TICKS = 60, READD_GAP = 100;
+/**
+ * The first ticks of a view ignore the jump button: a gamepad's ✕/A presses the list's button AND is jump, and a press
+ * that reaches the game as the list closes must not leave the view at once (QUESTIONS.md: the gamepad check).
+ */
+const JUMP_ARM = 10;
 const POLL_EVERY = 40; // every registered block is looked at about once per POLL_EVERY ticks (a cursor spreads the work)
 const PAGE = 20; // cameras per list page
 const BAR_NAME = 20; // a camera's own name in the bottom line, at most (spike C3: measured on a phone)
@@ -536,8 +541,12 @@ export function createEngine(ctx) {
         });
         world.afterEvents.playerButtonInput.subscribe((ev) => {
             const p = ev.player;
-            if (!viewing.isViewing(p.id)) return;
-            system.run(() => (ev.button === InputButton.Jump ? endView(p.id, "jump") : stepView(p, +1)));
+            const sess = viewing.session(p.id);
+            if (!sess) return;
+            if (ev.button === InputButton.Jump) {
+                if (system.currentTick - (sess.since ?? 0) < JUMP_ARM) return; // the press that picked the camera (gamepad)
+                system.run(() => endView(p.id, "jump"));
+            } else system.run(() => stepView(p, +1));
         }, { buttons: [InputButton.Jump, InputButton.Sneak], state: ButtonState.Pressed });
         world.afterEvents.entityHurt.subscribe((ev) => {
             const id = ev.hurtEntity.id;
@@ -592,10 +601,15 @@ export function createEngine(ctx) {
                 const p = s.player;
                 if (!viewing.session(id)) continue;
                 if (!p?.isValid) { endView(id, "leave"); continue; }
-                // a missed button event (an input mode that doesn't report it while locked): read the state
-                if (now - (viewing.session(id)?.since ?? now) >= JUMP_GRACE && safe(() => p.inputInfo.getButtonState(InputButton.Jump)) === ButtonState.Pressed) {
-                    endView(id, "jump");
-                    continue;
+                // a missed button event (an input mode that doesn't report it while locked): read the state — a press counts
+                // only after the button was seen up during this view (a button held from picking the camera doesn't)
+                if (now - (viewing.session(id)?.since ?? now) >= JUMP_ARM) {
+                    const js = safe(() => p.inputInfo.getButtonState(InputButton.Jump));
+                    if (js === ButtonState.Released) s.jumpUp = true;
+                    else if (js === ButtonState.Pressed && s.jumpUp) {
+                        endView(id, "jump");
+                        continue;
+                    }
                 }
                 const v = safe(() => p.inputInfo.getMovementVector());
                 if (v) {
