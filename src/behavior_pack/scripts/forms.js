@@ -65,6 +65,15 @@ export function actionForm(title, body, buttons) {
     return f;
 }
 
+/**
+ * A modal form with ONE text field (a camera's name). An error goes into the field's label, above the label text, and
+ * the typed text comes back as the default value (Prank Chest's pattern). formValues[0] is the text.
+ * @param {any} title @param {any} label @param {any} placeholder @param {string} value
+ */
+export function textForm(title, label, placeholder, value) {
+    return new UI.ModalFormData().title(title).textField(label, placeholder, { defaultValue: value });
+}
+
 /** A yes/no question. server-ui: button1 → selection 0, button2 → selection 1. */
 export function messageForm(title, body, button1, button2) {
     return new UI.MessageFormData().title(title).body(body).button1(button1).button2(button2);

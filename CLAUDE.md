@@ -63,11 +63,9 @@ Owner decisions:
 - Other agents (Codex …): `AGENTS.md` + `docs/agents/PROTOCOL.md`.
 
 ## Current version
-**v0.1.0** — in development on `feat/v0.1` (2026-12-12): blocks, items, recipes and the whole camera engine are
-implemented and reviewed (design critique + feature review, both folded in); the pre-release review ran 2026-12-12
-(its fixes in progress); nothing released yet. The book with settings and camera names (decisions 13–14) are being
-designed and go into the same beta. The pack icon is a placeholder (pixel-art camera). Owner questions Q1–Q3
-answered 2026-12-12 (B / B: the 10-minute far-view limit / B).
+**v0.1.0** — on `feat/v0.1` (2026-12-13): blocks, items, recipes, the camera engine, the V-Book with the operators'
+settings and camera names (decisions 12–15) are implemented; the beta `v0.1.0-beta` is being prepared for the owner's
+morning test (iPad hosts the world, a PS5 joins; tester Gleb). The pack icon is a placeholder (pixel-art camera).
 
 ## Tech stack
 - `@minecraft/server` **2.1.0** + `@minecraft/server-ui` **2.0.0** (stable), `min_engine_version` 1.21.100.
@@ -89,26 +87,38 @@ src/behavior_pack/
   scripts/view.js          ← pure: the view sessions as ordered effects, the ticking-area pool, joystick hysteresis
   scripts/cams_engine.js   ← engine layer: registry, monitor/tablet/list forms, effects executor, input, safety exits,
                              polls (docs/v0.1-SPEC.md §4)
-  scripts/commands.js      ← /vcams:status, /vcams:list, /vcams:release <player> (GameDirectors, cheatsRequired:false,
-                             own isAdmin guard); /vcams:exit (Any: the caller's own view only)
+  scripts/commands.js      ← /vcams:status, /vcams:cameras, /vcams:release <player> (GameDirectors, cheatsRequired:false,
+                             own isAdmin guard); /vcams:exit (Any: the caller's own view only); /vcams:book [player]
+                             (Any: yourself; others — operators only, checked in the callback)
+  scripts/settings.js      ← pure: the six operator settings (choice ids, defaults = v0.1 behaviour, JSON v1 storage of
+                             the changes only, accessors with null = no limit)
+  scripts/names.js         ← pure: camera names (cleanName: NFC, § codes, iPad quotes, pixel glyphs, ≤ 20; shortName)
+  scripts/book_content.js  ← pure: the V-Book's pages from the settings (howPages, troubleLines), the recipe grids, the
+                             camera card lines, the book's icons
+  scripts/book.js          ← server-ui layer of the V-Book: pages, the camera card + rename form, operators' settings /
+                             status and views / all cameras, giving the book (first spawn marker, retry, /vcams:book)
   scripts/forms.js         ← server-ui layer: title+body+buttons, UserBusy retry, swappable classes for tests
   scripts/text.js          ← pure: RawMessage helpers, lines() "§r\n", pixel-font glyphs, durations with U+00A0
-  blocks/v_cam.json        ← vcams:v_cam: traits placement_position (minecraft:block_face) + placement_direction
+  blocks/v_cam.json        ← vcams:v_cam (custom component vcams:cam_rules = setting 6, beforeOnPlayerPlace):
+                             traits placement_position (minecraft:block_face) + placement_direction
                              (minecraft:cardinal_direction, +180° = toward the player); permutations pick the wall/floor/
                              ceiling geometry and rotate it (north 0, west 90, south 180, east 270); no collision
   blocks/v_monitor.json    ← vcams:v_monitor: cardinal_direction (+180°), state vcams:screen (false/true → off/on
                              texture), placement_filter: tops only
   items/v_cam.json, v_monitor.json  ← the blocks' items (same id, block_placer.replace_block_item: 2D icon + name)
   items/v_tablet.json      ← vcams:v_tablet (plain item, stack 1, touch interact button vcams.action.watch)
+  items/v_book.json        ← vcams:book «V-Book» (stack 1, glint, vanilla interact button action.interact.read; creative
+                             inventory «items»; keepOnDeath is set on the stacks the script gives)
   recipes/v_cam.json, v_monitor.json, v_tablet.json  ← the approved recipes (pinned by tests/unit/recipes.test.mjs)
 src/resource_pack/
   manifest.json, texts/{languages.json, en_US, en_GB (= en_US), ru_RU}.lang (names: V-Cam / V-Monitor / V-Tablet keys)
   models/blocks/v_cam.geo.json (geometry.vcams.v_cam_wall|_floor|_ceiling), v_monitor.geo.json  ← generated
   textures/blocks/vcams/*, textures/items/vcams/*, terrain_texture.json, item_texture.json, blocks.json (sounds)
                            ← generated textures; the add-on's own textures only under a namespaced folder
-tools/make-assets.py       ← regenerates the models, block textures and item icons (pure Python, box UV)
+tools/make-assets.py       ← regenerates the models, block textures and item icons incl. the V-Book (pure Python, box UV)
 tests/unit/                ← node:test (npm test): cams.js, view.js (the view state machine, the area pool, the far-view
-                             limit), lang files + names, text helpers, recipes, RP assets
+                             limit and the settings that change it), settings, names, the V-Book's pages (every
+                             settings combination × languages), lang files + item names, text helpers, recipes, RP assets
 tests/e2e/                 ← headless BDS 1.26.13.1 (Docker): run.sh [--smoke|--nocheats|--bots|--keep], run-filter.sh,
                              render_forms.mjs (forms-*.md; fails on missing keys, coloured buttons, non-pixel glyphs)
 tests/e2e/bot/             ← real-client bots (bedrock-protocol): setup.sh, lib.mjs, items.mjs, run_bots.mjs
@@ -131,8 +141,20 @@ The authoritative description is `docs/v0.1-SPEC.md` §3–§4 (with the exit-pa
 - **Registry**: one world dynamic property per camera (`vcams:cam|<dim>|x|y|z` → `{"v":1,o,on,n,f,d}`) and monitor
   (`vcams:mon|…` → `{v,o,on}`); registered on `playerPlaceBlock`, unregistered on break/explosion and by a cursor poll
   (two wrong readings ≥ 3 ticks apart; unloaded = unknown). Blocks placed by commands/structures stay unregistered.
-- **Lists**: tablet = own cameras (+ «All cameras» for operators), monitor = its owner's cameras to anyone (any hand),
-  `/vcams:list` = all. Tablet taps: doors/containers/switches act normally unless sneaking. One pending list per
+- **Lists**: tablet = own cameras (+ «All cameras» for operators), monitor = its owner's cameras to anyone (any hand;
+  setting 5: only its owner and operators), `/vcams:cameras` = all. The book's «My cameras» / «All cameras» reuse the
+  list with `opts.onPick` (→ the camera card instead of a view).
+- **Settings** (`settings.js`, world property `vcams:settings` = `{"v":1, …changes}`): every change goes through
+  `engine.applySettings(next, by)` — setting 1 re-times running far views (`viewing.setFarLimit`: never closes without
+  the 30-s warning), 2 caps the areas in use (`pool.limit`, checked in `plan()`), 3 ends running far views
+  (`setFarOn` → reason `farOff`), 4 is read in `entityHurt` (off: a «You are being hit!» notice, a lethal hit still
+  ends the view), 5 in `allowed()`/`monitorUsable()` (also the 10-tick check and a stale list answer), 6 in the
+  V-Cam's custom component `vcams:cam_rules` (`beforeOnPlayerPlace` + `cancel`, spike C1).
+- **Names**: the camera record's optional `nm` (cleaned by `names.js` on write and read; always shown as `{text}`);
+  `renameCamera(player, key, shown, text)` writes only if the record at that key still has the shown owner and number.
+- **The V-Book** (`book.js`): first spawn → after 40 ticks one book (player property `vcams:book_given` once it is in
+  the inventory; a full inventory is retried every 40 ticks); taps on blocks follow the tablet's rule (doors, chests…
+  act unless sneaking); on a V-Cam: its card (owner or operator), else the book. Tablet taps: doors/containers/switches act normally unless sneaking. One pending list per
   player; rights, the monitor and the camera re-checked after the answer; 20 per page.
 - **View** (`view.js` effects carried out by `cams_engine.js`): lock Movement/Jump/Sneak (only enabled ones), hide what
   was visible except TouchControls, marker `vcams:view` = `{locked, hud, touch}`; jump / `/vcams:exit` / damage /
@@ -218,7 +240,7 @@ players Members.
   camera in an unloaded area "not a supported scenario" (MCPE-173523 Won't Fix) → re-check after game updates.
 - The player sees their own body from a camera (third-person look).
 - **Custom blocks (stage 0b, 2026-12-12; BDS 1.26.13.1 E2E + retail):** block/item `format_version` 1.21.100 loads
-  without content-log errors; `minecraft:geometry` and `minecraft:transformation` inside permutations work (one model
+  (BDS 1.26.13.1 logs one known quirk line per block — below; the others log nothing); `minecraft:geometry` and `minecraft:transformation` inside permutations work (one model
   per mount, rotation [0, r, 0] — north 0, west 90, south 180, east 270 for a north-looking model, checked visually);
   `placement_position` gives `minecraft:block_face` = the clicked face (wall camera looks away from the wall),
   `placement_direction` with `y_rotation_offset: 180` gives the direction toward the player; a custom bool state
@@ -261,6 +283,16 @@ players Members.
   in-game Settings have no Language); restore English (United States) after a walk.
 - Setting the camera only after the chunk is loaded removes the content-log WARN «Placing the camera outside a loaded
   and ticking chunk is not supported».
+- **Spike C1 (2026-12-13):** a block custom component's `beforeOnPlayerPlace` (stable 2.1.0, registered in
+  `system.beforeEvents.startup` → `blockComponentRegistry`) DOES fire for our V-Cam placed from its item with
+  `replace_block_item: true` (MCPE-187726 did not reproduce) — for simulated players (BDS 1.26.70.3) and a real-client
+  bot (BDS 1.26.13.1); `cancel` leaves the block unplaced and the stack untouched (survival). With the V-Cam in hand
+  `world.beforeEvents.playerInteractWithBlock` fires first (isFirstEvent true). A bot's click must target a block
+  whose network id it sends (`useItemOn` defaults to stone at y −61: set stone there first; the flat world has grass).
+- **BDS 1.26.13.1 logs «[Blocks] block_definitions | … | blocks/<file>.json | Unexpected version for the loaded data»**
+  for every custom block, even a minimal one with only a display name, in a fresh world (bisected 2026-12-13: format
+  1.21.80–1.21.100, with or without traits/permutations/components); not on 1.21.100.7, 1.26.66.1, 1.26.70.3. The
+  blocks work on 1.26.13.1 (full E2E). `run.sh` ignores exactly that line on 1.26.13.x only.
 - A lethal hit (BDS 1.26.13.1 / 1.26.66.1 / 1.26.70.3, E2E V10): `entityHurt` comes before `entityDie` and the
   player's health already reads ≤ 0 → the view is ended by the hit (reason «damage»), detached, as at death.
 - `system.runInterval(fn, 2)` + `system.currentTick % 10 === 0` never fires when the interval started on an odd tick

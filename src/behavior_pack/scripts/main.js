@@ -6,14 +6,22 @@ import { registerCommands } from "./commands.js";
 import { actionForm, show } from "./forms.js";
 import { tr, lines, durationRaw, durationText, NS } from "./text.js";
 import { createEngine } from "./cams_engine.js";
+import { createBook } from "./book.js";
 
 export const VERSION = "0.1.0";
 const LOG = "[VCams]";
 let ready = false;
 let loadedAt = 0;
-/** Operators are resolved lazily (isAdmin is defined below). */
-const engine = createEngine({ isAdmin: (p) => isAdmin(p), log: (m) => console.warn(`${LOG} ${m}`) });
+const log = (m) => console.warn(`${LOG} ${m}`);
+/** Operators are resolved lazily (isAdmin is defined below); so is the book (created right after the engine). */
+const engine = createEngine({
+    isAdmin: (p) => isAdmin(p), log,
+    openBook: (p) => book.openMain(p),
+    openCard: (p, key) => book.openCard(p, key),
+});
+const book = createBook({ isAdmin: (p) => isAdmin(p), log, version: VERSION, engine });
 engine.subscribe(); // events may be subscribed in early execution; the engine ignores them until init()
+book.subscribe();
 
 function init() {
     if (ready) return;
@@ -69,8 +77,10 @@ function errorMessage(player, key) {
     } catch { /* player left */ }
 }
 
-// Custom commands are registered before the world loads (read-only callbacks: writes via system.run).
+// Custom commands and the V-Cam block's custom component (setting 6: cameras per player) are registered before the
+// world loads (read-only callbacks: writes via system.run).
 system.beforeEvents.startup.subscribe((ev) => {
+    ev.blockComponentRegistry.registerCustomComponent("vcams:cam_rules", engine.camRules);
     registerCommands(ev.customCommandRegistry, {
         isAdmin, statusText, openStatus, errorMessage, countsText,
         openAllCameras: (p) => engine.openAll(p),
@@ -78,8 +88,9 @@ system.beforeEvents.startup.subscribe((ev) => {
         exitSelf: (p) => engine.exitSelf(p),
         isViewing: (p) => engine.isViewing(p),
         tell: (p, key, ...args) => { try { p.sendMessage(tr(key, ...args)); } catch { /* left */ } },
+        giveBook: (by, targets) => book.giveCommand(by, targets),
     });
 });
 
 // Exposed for the E2E test build only (tests/e2e). Not used by the game.
-export const __internals = { isReady: () => ready, init, isAdmin, statusText, openStatus, VERSION, engine };
+export const __internals = { isReady: () => ready, init, isAdmin, statusText, openStatus, VERSION, engine, book };

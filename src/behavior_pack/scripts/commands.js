@@ -1,10 +1,12 @@
-// Slash commands /vcams:… — operators only, and they work WITHOUT cheats (cheatsRequired: false),
-// so using them never turns achievements off.
+// Slash commands /vcams:… — they all work WITHOUT cheats (cheatsRequired: false), so using them never turns
+// achievements off. Operators only, except /vcams:exit and /vcams:book (owner decision 15, K4):
 //
 //   /vcams:status        players: the status page (a form); the server console: an English line
-//   /vcams:list          players: every camera (the operator's list form); the console: the counts
+//   /vcams:cameras       players: every camera (the operator's list form); the console: the counts. It replaced
+//                        /vcams:list: the alias "list" is the vanilla /list (a content-log warning at every load)
 //   /vcams:release <p>   end that player's view through a camera and give the controls back (support)
 //   /vcams:exit          ANYONE: leave the camera view (the way out that needs no button; acts on the caller only)
+//   /vcams:book [p]      ANYONE: a V-Book for yourself if you have none; for other players: operators only
 //
 // Verified on Prank Chest (skill bedrock-addon-pipeline, references/pipeline.md §6):
 //  * registered in system.beforeEvents.startup; enum names need the namespace; parameters can't be
@@ -29,6 +31,7 @@ import { system, CommandPermissionLevel, CustomCommandStatus, CustomCommandSourc
  *   exitSelf: (player: any) => boolean,
  *   isViewing: (player: any) => boolean,
  *   tell: (player: any, key: string, ...args: string[]) => void,
+ *   giveBook: (by: any, targets: any[]) => void,
  * }} CommandHandlers
  */
 
@@ -80,7 +83,7 @@ export function registerCommands(registry, h) {
     );
 
     register(
-        { ...base, name: `${NS}:list`, description: "V-Cams: every camera in the world" },
+        { ...base, name: `${NS}:cameras`, description: "V-Cams: every camera in the world" },
         (origin) => {
             const p = playerOf(origin);
             if (p) {
@@ -120,5 +123,30 @@ export function registerCommands(registry, h) {
             if (!h.exitSelf(p)) h.tell(p, `${NS}.cmd.not_viewing_self`);
         });
         return ok(undefined);
+    });
+
+    // /vcams:book [player] — any player, cheats off: a V-Book for yourself; for other players only operators (and the
+    // console, command blocks). Outside the operator wrapper: the rights check depends on the target.
+    const bookDef = {
+        name: `${NS}:book`, description: "V-Cams: get the V-Book (operators: give it to players)",
+        permissionLevel: CommandPermissionLevel.Any, cheatsRequired: false,
+        optionalParameters: [{ name: "player", type: CustomCommandParamType.PlayerSelector }],
+    };
+    REGISTERED.push(bookDef);
+    registry.registerCommand(bookDef, (origin, targets) => {
+        const p = origin.sourceType === CustomCommandSource.NPCDialogue ? undefined : playerOf(origin);
+        const list = Array.isArray(targets) ? targets : undefined;
+        if (!list) {
+            if (!p) return fail("give a player: /vcams:book <player>");
+            system.run(() => h.giveBook(p, [p]));
+            return ok(undefined);
+        }
+        const others = list.some((t) => !p || t.id !== p.id);
+        if (p && others && !h.isAdmin(p)) {
+            system.run(() => h.errorMessage(p, `${NS}.book.no_rights_other`));
+            return fail(undefined);
+        }
+        system.run(() => h.giveBook(p, list));
+        return ok(p ? undefined : `V-Book for ${list.length} player(s): given unless they have one or their inventory is full`);
     });
 }

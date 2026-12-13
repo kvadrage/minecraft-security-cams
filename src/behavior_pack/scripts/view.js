@@ -26,7 +26,8 @@ export const chunkOf = (v) => Math.floor(v / 16);
  */
 export class AreaPool {
     constructor(budget = 4) {
-        this.budget = budget;
+        this.budget = budget; // how many names exist (vcams_v1…v<budget>; the E2E narrows it to force a single name)
+        this.limit = budget; // how many areas may be in use at once (the operators' setting 2: 1 / 2 / 4)
         this.areas = new Map(); // name → {dim, cx, cz, refs: Set<holder>}
         /** Injected by the engine: a name removed a moment ago (BDS refuses to add it again in that tick). */
         /** @type {(name: string) => boolean} */
@@ -53,6 +54,9 @@ export class AreaPool {
     plan(holder, dim, cx, cz, held) {
         const cov = this.covering(dim, cx, cz);
         if (cov) return { kind: cov === held ? "keep" : "share", name: cov };
+        // the operators' limit counts areas in use, not free names: lowered below what is in use, running views keep
+        // their areas and nobody gets a new one (moving the viewer's own area doesn't add one)
+        if (this.areas.size >= this.limit) return this.planMove(holder, held);
         // a free name first, preferably one not removed a moment ago: it can be added at once (BDS refuses re-adding a
         // name in the tick it was removed, so such an add, and a move, have to wait); moving the viewer's own area only
         // when the pool is full
@@ -114,11 +118,13 @@ export const EXIT_MESSAGES = {
     jump: null, leave: null, command: "vcams.exit.released", self: null, damage: "vcams.exit.damage", death: null,
     respawn: null, dimension: null, gamemode: null, cameraGone: "vcams.exit.camera_gone", monitorGone: "vcams.exit.monitor_gone",
     signalLost: "vcams.exit.signal_lost", noArea: "vcams.exit.no_area", deop: "vcams.exit.deop", timeLimit: "vcams.exit.time_limit",
+    farOff: "vcams.exit.far_off", monitorOwner: "vcams.exit.monitor_owner",
     reload: null, reopen: null,
 };
 
 const UNCONFIRMED_RETRY = 100; // ticks without the chunk → re-add the area once
-/** Owner decision 10 (2026-12-12): a far view (one that holds an area) closes after 10 minutes in a row… */
+/** Owner decision 10 (2026-12-12): a far view (one that holds an area) closes after 10 minutes in a row (the default of
+ * the operators' setting 1: 5 / 10 / 20 / 30 min / none; null = none)… */
 export const FAR_LIMIT = 12000;
 /** …with a warning 30 s before. */
 export const FAR_WARN = 600;
@@ -134,8 +140,10 @@ export class Viewing {
     constructor({ budget = 4, farLimit = FAR_LIMIT, farWarn = FAR_WARN } = {}) {
         this.pool = new AreaPool(budget);
         this.sessions = new Map(); // playerId → session
-        this.farLimit = farLimit; // ticks (the E2E shortens them)
+        /** @type {number | null} ticks, null = no limit (setting 1; the E2E shortens it through setFarLimit) */
+        this.farLimit = farLimit;
         this.farWarn = farWarn;
+        this.farOn = true; // setting 3: far cameras at all
     }
     isViewing(id) {
         return this.sessions.has(id);
@@ -157,10 +165,20 @@ export class Viewing {
         return { do: "bar", key: "vcams.view.connecting", cam: s.cam, index: s.index + 1, total: s.list.length, notice: true };
     }
 
-    /** Which area (if any) viewer `id` needs to watch camera p: {kind: "none"} | an AreaPool plan | null (no area free). */
+    /**
+     * Which area (if any) viewer `id` needs to watch camera p: {kind: "none"} | {kind: "off"} (far cameras are switched
+     * off, setting 3: no command, no view) | an AreaPool plan | null (no area free).
+     */
     plan(id, p) {
         if (p.near && p.loaded) return { kind: "none", name: null };
+        if (!this.farOn) return { kind: "off", name: null };
         return this.pool.plan(id, p.dim, p.cx, p.cz, this.sessions.get(id)?.area ?? null);
+    }
+    /** The far-view clock of a session that just started holding an area (open or a near → far switch). */
+    _startClock(s, now) {
+        s.farSince = now;
+        s.closeAt = this.farLimit == null ? null : now + this.farLimit;
+        s.warned = false;
     }
 
     /**
@@ -170,14 +188,16 @@ export class Viewing {
      */
     open(id, list, index, source, p, pl, now = 0, noArea = "vcams.exit.no_area") {
         if (!p?.exists) return [{ do: "say", key: "vcams.exit.camera_gone" }];
+        if (pl?.kind === "off") return [{ do: "say", key: "vcams.exit.far_off" }];
         if (!pl) return [{ do: "say", key: noArea }];
         const cam = list[index];
         if (pl.kind !== "none") this.pool.commit(id, pl, p.dim, p.cx, p.cz, null);
         const confirmed = quick(pl) && !!p.loaded;
         const s = {
             list: [...list], index, cam, area: pl.name, source, since: now, confirmed, pose: p.pose, retried: false, waitFrom: now,
-            farSince: pl.kind === "none" ? null : now, warned: false, // the far-view clock (owner decision 10)
+            farSince: null, closeAt: null, warned: false, // the far-view clock (owner decision 10, setting 1)
         };
+        if (pl.kind !== "none") this._startClock(s, now);
         this.sessions.set(id, s);
         /** @type {Effect[]} */
         const fx = [{ do: "fade" }];
@@ -220,7 +240,8 @@ export class Viewing {
             const i = (((base + dir * k) % n) + n) % n;
             if (i === s.index) continue;
             const p = probe(s.list[i]);
-            if (p?.exists) return { i, cam: s.list[i], p };
+            // far cameras switched off (setting 3): a switch goes past them
+            if (p?.exists && (this.farOn || (p.near && p.loaded))) return { i, cam: s.list[i], p };
         }
         return null;
     }
@@ -230,7 +251,7 @@ export class Viewing {
         const s = this.sessions.get(id);
         if (!s) return [];
         if (!c) return [s.confirmed ? this._bar(s) : this._connecting(s)]; // nothing to switch to: re-show the line
-        if (!pl) {
+        if (!pl || pl.kind === "off") {
             s.cursor = c.i;
             return [{ do: "bar", key: "vcams.view.no_signal_cam", cam: c.cam, index: c.i + 1, total: s.list.length, notice: true }];
         }
@@ -241,8 +262,8 @@ export class Viewing {
         else gone = this.pool.commit(id, pl, c.p.dim, c.p.cx, c.p.cz, old);
         Object.assign(s, { index: c.i, cam: c.cam, area: pl.name, pose: c.p.pose, retried: false, waitFrom: now });
         // the far-view clock runs while the session holds an area: far → far keeps it, a near camera stops it
-        if (pl.kind === "none") Object.assign(s, { farSince: null, warned: false });
-        else if (s.farSince == null) s.farSince = now;
+        if (pl.kind === "none") Object.assign(s, { farSince: null, closeAt: null, warned: false });
+        else if (s.farSince == null) this._startClock(s, now);
         s.confirmed = quick(pl) && !!c.p.loaded;
         /** @type {Effect[]} */
         const fx = [{ do: "fade" }];
@@ -253,21 +274,61 @@ export class Viewing {
     }
 
     /**
-     * Owner decision 10: a far view closes after farLimit ticks in a row (counted while it holds an area), with one
-     * warning farWarn ticks before — from then on the steady bottom line is the warning (switches keep it), plus a chat
-     * line. Near views: no limit.
+     * Owner decision 10 + setting 1: a far view closes at `closeAt` (farSince + farLimit; null = no limit), never
+     * without a warning at least farWarn ticks before — from then on the steady bottom line is the warning (switches
+     * keep it), plus a chat line with the limit and the time left. Near views: no limit.
      */
     timeCheck(id, now) {
         const s = this.sessions.get(id);
-        if (!s || s.farSince == null) return [];
-        const t = now - s.farSince;
-        if (t >= this.farLimit) return this.exit(id, "timeLimit");
-        if (t < this.farLimit - this.farWarn || s.warned) return [];
+        if (!s || s.farSince == null || s.closeAt == null) return [];
+        if (s.warned) return now >= s.closeAt ? this.exit(id, "timeLimit") : [];
+        if (now < s.closeAt - this.farWarn) return [];
         s.warned = true;
+        s.closeAt = Math.max(s.closeAt, now + this.farWarn); // a lowered limit never cuts a view without its warning
         /** @type {Effect[]} */
         const fx = s.confirmed ? [this._bar(s)] : []; // a connecting view shows the warning once it is confirmed
-        fx.push({ do: "say", key: "vcams.view.time_warning_chat" });
+        fx.push({ do: "say", key: "vcams.view.time_warning_chat", args: [this._limitArg(), { ticks: s.closeAt - now }] });
         return fx;
+    }
+    /** The limit as an effect argument: {ticks} (a duration) or {key} (the «no limit» caption). */
+    _limitArg() {
+        return this.farLimit == null ? { key: "vcams.opt.farLimit.off" } : { ticks: this.farLimit };
+    }
+
+    /**
+     * An operator changed setting 1 while views run (design critique): sessions not warned yet just get the new close
+     * time (if it is less than farWarn away, timeCheck warns first); a warned session never closes before the time its
+     * warning promised, and if the new time is later than now + farWarn (or the limit is off) the warning is taken
+     * back with a chat line. → Map playerId → effects.
+     * @param {number | null} limit ticks, null = no limit
+     */
+    setFarLimit(limit, now) {
+        this.farLimit = limit;
+        /** @type {Map<string, Effect[]>} */
+        const out = new Map();
+        for (const [id, s] of this.sessions) {
+            if (s.farSince == null) continue;
+            const next = limit == null ? null : s.farSince + limit;
+            if (!s.warned) {
+                s.closeAt = next;
+                continue;
+            }
+            if (next == null || next > now + this.farWarn) {
+                s.warned = false;
+                s.closeAt = next;
+                /** @type {Effect[]} */
+                const fx = s.confirmed ? [this._bar(s)] : [];
+                fx.push({ do: "say", key: "vcams.view.limit_changed", args: [this._limitArg()] });
+                out.set(id, fx);
+            } else s.closeAt = Math.max(s.closeAt, next);
+        }
+        return out;
+    }
+
+    /** Setting 3 changed. → the ids of the far views to end (reason "farOff") when far cameras were switched off. */
+    setFarOn(on) {
+        this.farOn = on;
+        return on ? [] : [...this.sessions].filter(([, s]) => s.area).map(([id]) => id);
     }
 
     /** End the view (every exit path). alive = false: the player is dead or gone — only world effects; the marker stays. */
@@ -282,7 +343,7 @@ export class Viewing {
         if (gone) fx.push({ do: "areaRemove", name: gone });
         if (alive) fx.push({ do: "markerDelete" });
         const msg = EXIT_MESSAGES[reason];
-        if (alive && msg) fx.push({ do: "say", key: msg });
+        if (alive && msg) fx.push(reason === "timeLimit" ? { do: "say", key: msg, args: [this._limitArg()] } : { do: "say", key: msg });
         return fx;
     }
 

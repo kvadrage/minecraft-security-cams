@@ -7,7 +7,7 @@ Writes (RP = src/resource_pack):
   RP/models/blocks/v_cam.geo.json       geometry.vcams.v_cam_wall | _floor | _ceiling (all look north, -Z)
   RP/models/blocks/v_monitor.geo.json   geometry.vcams.v_monitor (the screen faces north, -Z)
   RP/textures/blocks/vcams/v_cam.png, v_monitor_off.png, v_monitor_on.png   (box UV, see LAYOUT below)
-  RP/textures/items/vcams/v_cam.png, v_monitor.png, v_tablet.png           (16x16 icons)
+  RP/textures/items/vcams/v_cam.png, v_monitor.png, v_tablet.png, v_book.png   (16x16 icons)
 Block space: x and z from -8 to 8, y from 0 to 16 (pixels); a wall camera hangs on the wall at +Z (south) and
 looks north; the block JSON rotates the model per placement state (src/behavior_pack/blocks/*.json).
 """
@@ -209,6 +209,23 @@ def icon_tablet():
     return img
 
 
+def icon_book():
+    """The V-Book: a blue book with a camera lens on its cover (not the P-Book's vanilla written book)."""
+    img = Img(16, 16)
+    o = hexc("#14213d")
+    img.rect(3, 1, 11, 14, o)                                   # outline
+    img.rect(4, 2, 9, 12, hexc("#3a6fd0"))                      # cover
+    img.rect(4, 2, 2, 12, hexc("#24488f"))                      # spine
+    img.rect(13, 2, 1, 12, hexc("#f2efe6"))                     # page edges
+    img.rect(13, 3, 1, 1, hexc("#cfc8b6")); img.rect(13, 7, 1, 1, hexc("#cfc8b6")); img.rect(13, 11, 1, 1, hexc("#cfc8b6"))
+    img.rect(7, 5, 5, 5, o)                                     # the lens: ring
+    img.rect(8, 6, 3, 3, hexc("#1c2126"))
+    img.put(9, 7, hexc("#6fb6ff")); img.put(8, 6, hexc("#a9d4ff"))
+    img.put(11, 3, hexc("#ff3b30"))                             # REC
+    img.rect(7, 11, 5, 1, hexc("#c9ced4"))                      # a title line
+    return img
+
+
 def main():
     write_json = lambda p, o: (p.parent.mkdir(parents=True, exist_ok=True), p.write_text(json.dumps(o, indent=2) + "\n"))
     write_json(RP / "models/blocks/v_cam.geo.json", cam_geometry())
@@ -219,6 +236,7 @@ def main():
     icon_cam().save(RP / "textures/items/vcams/v_cam.png")
     icon_monitor().save(RP / "textures/items/vcams/v_monitor.png")
     icon_tablet().save(RP / "textures/items/vcams/v_tablet.png")
+    icon_book().save(RP / "textures/items/vcams/v_book.png")
     print("written: models/blocks/{v_cam,v_monitor}.geo.json, textures/blocks/vcams/*, textures/items/vcams/*")
 
 

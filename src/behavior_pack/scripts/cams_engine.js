@@ -6,13 +6,18 @@ import {
 } from "@minecraft/server";
 import {
     camKey, monKey, parseKey, encodeCam, decodeCam, encodeMon, decodeMon, nextNumber, owns, visibleCameras,
-    viewPose, frontCell, statesOf, distance2d, isInteractiveBlock, isSeeThrough, CAM_PREFIX, MON_PREFIX,
+    viewPose, frontCell, statesOf, distance2d, isInteractiveBlock, isSeeThrough, mountOf, CAM_PREFIX, MON_PREFIX,
 } from "./cams.js";
 import { Viewing, AreaPool, joystick, chunkOf } from "./view.js";
 import { actionForm, show } from "./forms.js";
-import { tr, txt, lines, NS } from "./text.js";
+import { tr, txt, lines, argRaw, NS } from "./text.js";
+import {
+    SETTINGS_PROP, defaults, parseStored, serializeSettings, changedOptions, settingsText,
+    farLimitTicks, farSlots, farCamsOn, damageExitOn, monitorOwnerOnly, perPlayerLimit,
+} from "./settings.js";
+import { cleanName, shortName } from "./names.js";
 
-export const CAM = "vcams:v_cam", MON = "vcams:v_monitor", TABLET = "vcams:v_tablet";
+export const CAM = "vcams:v_cam", MON = "vcams:v_monitor", TABLET = "vcams:v_tablet", BOOK = "vcams:book";
 const MARKER = "vcams:view"; // player property: what we changed while viewing (restored on any spawn / reload)
 const LOCKS = ["Movement", "Jump", "Sneak"];
 const NEAR = 32; // blocks: a camera this close whose chunk is loaded needs no ticking area
@@ -20,23 +25,36 @@ const AREA_RADIUS = 2; // chunks (F9)
 const JOY = 2, VIEW_CHECK = 10, BAR_REFRESH = 40, TAP_GAP = 10, JUMP_GRACE = 6, NOTICE_TICKS = 60, READD_GAP = 100;
 const POLL_EVERY = 40; // every registered block is looked at about once per POLL_EVERY ticks (a cursor spreads the work)
 const PAGE = 20; // cameras per list page
+const BAR_NAME = 20; // a camera's own name in the bottom line, at most (spike C3: measured on a phone)
+const HURT_NOTICE_GAP = 50; // ticks between two «you are being hit» notices (setting 4 off)
 const ICON = "textures/items/vcams/v_cam";
 const DIMS = ["minecraft:overworld", "minecraft:nether", "minecraft:the_end"];
 const ALL_HUD = Object.values(HudElement).filter((v) => typeof v === "number");
 
 /**
- * @param {{ isAdmin: (p: any) => boolean, log: (m: string) => void }} ctx
+ * @param {{ isAdmin: (p: any) => boolean, log: (m: string) => void,
+ *   openBook?: (p: any) => any, openCard?: (p: any, key: string) => any }} ctx  the book (book.js), resolved late
  */
 export function createEngine(ctx) {
     const cams = new Map(); // camKey → record
     const mons = new Map(); // monKey → record
     const viewing = new Viewing({ budget: 4 });
-    const live = new Map(); // playerId → {player, locked, hud, touch, zone, bar, connecting, notice, scope}
+    const live = new Map(); // playerId → {player, locked, hud, touch, zone, bar, connecting, notice, scope, hurtAt}
     /** E2E seam (never set in play): hold the confirmation of far views, to test what happens while one connects;
      * lastExit records the reason that reached endView (which event ended a view). */
     const test = { holdConfirm: false, lastExit: /** @type {any} */ (null) };
-    /** The bottom line now: a live notice, else «Connecting…» while unconfirmed, else the steady line. */
-    const barText = (st, sess, now) => (st.notice && st.notice.until > now ? st.notice.msg : sess && !sess.confirmed && st.connecting ? st.connecting : st.bar);
+    /** The operators' settings (settings.js choice ids); changed only through applySettings. */
+    let settings = defaults();
+    let settingsExtra = {};
+    /**
+     * The bottom line now: a live notice, else «Connecting…» while unconfirmed, else the steady line. They are kept as
+     * the effect's parameters and built here on every refresh, so a camera renamed meanwhile shows its new name.
+     */
+    const barText = (st, sess, now) => {
+        const e = st.notice && st.notice.until > now ? st.notice.e : sess && !sess.confirmed && st.connecting ? st.connecting : st.bar;
+        if (!e) return undefined;
+        return e.msg ?? tr(e.key, camName(e.cam, st.player, true), String(e.index), String(e.total));
+    };
     const areaDim = new Map(); // area name → dimension id
     const removedAt = new Map(); // area name → tick it was removed: BDS refuses to re-add a name in the same tick
     const pendingAdd = new Map(); // area name → token of its deferred add (a removal or a newer add cancels it)
@@ -86,14 +104,14 @@ export function createEngine(ctx) {
             const key = camKey(d, x, y, z);
             cams.set(key, rec);
             world.setDynamicProperty(key, encodeCam(rec));
-            safe(() => player.sendMessage(tr(`${NS}.cam.placed`, tr(`${NS}.cam.name`, String(rec.n)))));
+            safe(() => player.sendMessage(tr(`${NS}.cam.placed`, displayName(rec))));
             if (safe(() => facesBlock(block, st))) safe(() => player.sendMessage(tr(`${NS}.cam.blocked`)));
         } else if (block.typeId === MON) {
             const key = monKey(d, x, y, z);
             const rec = { o: String(player.id), on: player.name };
             mons.set(key, rec);
             world.setDynamicProperty(key, encodeMon(rec));
-            safe(() => player.sendMessage(tr(`${NS}.monitor.placed`)));
+            safe(() => player.sendMessage(tr(monitorOwnerOnly(settings) ? `${NS}.monitor.placed_owner` : `${NS}.monitor.placed`)));
         }
     }
     /**
@@ -129,7 +147,13 @@ export function createEngine(ctx) {
     function allowed(player, rec, scope) {
         if (scope === "all") return ctx.isAdmin(player);
         if (scope === "own") return owns(player, rec);
-        return owns(scope.owner, rec) && mons.get(scope.monitor)?.o === scope.owner.id;
+        return owns(scope.owner, rec) && mons.get(scope.monitor)?.o === scope.owner.id && monitorUsable(player, scope.monitor);
+    }
+    /** Setting 5: everyone may use a monitor, or only its owner (matched like any owner: id, then name) and operators. */
+    function monitorUsable(player, monitor) {
+        if (!monitorOwnerOnly(settings) || ctx.isAdmin(player)) return true;
+        const m = mons.get(monitor);
+        return !!m && owns(player, m);
     }
     /** The scope as it stands now (a de-opped operator's "all" is no longer valid). */
     const scopeNow = (player, scope) => (scope === "all" && !ctx.isAdmin(player) ? null : scope);
@@ -152,10 +176,15 @@ export function createEngine(ctx) {
             };
         };
     }
-    /** «Camera N», and «Camera N ∙ owner» for someone else's camera (a monitor's guest, an operator's «All cameras»). */
-    const camName = (key, viewer) => {
+    /** A camera's own name (decision 14) as plain text, else «Camera N». `short`: for the bottom line. */
+    function displayName(rec, short = false) {
+        if (rec?.nm) return txt(short ? shortName(rec.nm, BAR_NAME) : rec.nm);
+        return tr(`${NS}.cam.name`, String(rec?.n ?? "?"));
+    }
+    /** The name, and «name ∙ owner» for someone else's camera (a monitor's guest, an operator's «All cameras»). */
+    const camName = (key, viewer, short = false) => {
         const rec = cams.get(key);
-        const name = tr(`${NS}.cam.name`, String(rec?.n ?? "?"));
+        const name = displayName(rec, short);
         return rec && viewer && !owns(viewer, rec) ? tr(`${NS}.cam.name_owner`, name, rec.on) : name;
     };
     /**
@@ -187,7 +216,7 @@ export function createEngine(ctx) {
     }
     /** Run the area command a plan needs; false = refused: the plan isn't used (the area is a gate). */
     function areaCommand(pl, cam) {
-        if (!pl || pl.kind === "none" || pl.kind === "keep" || pl.kind === "share") return true;
+        if (!pl || pl.kind === "none" || pl.kind === "keep" || pl.kind === "share" || pl.kind === "off") return true;
         const at = parseKey(cam);
         if (!at) return false;
         if (pl.kind === "move") removeArea(pl.name); // the add of the same name then waits 2 ticks (always succeeds here)
@@ -225,10 +254,10 @@ export function createEngine(ctx) {
                     }
                     case "marker": player.setDynamicProperty(MARKER, JSON.stringify({ locked: st.locked, hud: st.hud, touch: st.touch })); break;
                     case "bar": {
-                        const msg = tr(e.key, camName(e.cam, player), String(e.index), String(e.total));
-                        if (e.key === `${NS}.view.connecting`) { st.connecting = msg; st.notice = undefined; }
-                        else if (e.notice) st.notice = { msg, until: system.currentTick + NOTICE_TICKS };
-                        else { st.bar = msg; st.notice = undefined; st.connecting = undefined; }
+                        const msg = tr(e.key, camName(e.cam, player, true), String(e.index), String(e.total));
+                        if (e.key === `${NS}.view.connecting`) { st.connecting = e; st.notice = undefined; }
+                        else if (e.notice) st.notice = { e, until: system.currentTick + NOTICE_TICKS };
+                        else { st.bar = e; st.notice = undefined; st.connecting = undefined; }
                         player.onScreenDisplay.setActionBar(msg);
                         break;
                     }
@@ -258,7 +287,7 @@ export function createEngine(ctx) {
                         break;
                     case "barClear": player.onScreenDisplay.setActionBar(txt(" ")); break;
                     case "markerDelete": player.setDynamicProperty(MARKER, undefined); live.delete(id); break;
-                    case "say": player.sendMessage(tr(e.key)); break;
+                    case "say": player.sendMessage(tr(e.key, ...(e.args ?? []).map(argRaw))); break;
                     default: ctx.log(`unknown effect ${e.do}`);
                 }
             });
@@ -342,8 +371,12 @@ export function createEngine(ctx) {
     }
 
     // ── lists (tablet, monitor, /vcams:list) ─────────────────────────────────────────
-    /** scope: "own" (tablet; operators get an «All cameras» button), "all" (operators), {owner, monitor} (a monitor). */
-    async function openList(player, scope, source, title, page = 0) {
+    /**
+     * scope: "own" (tablet; operators get an «All cameras» button), "all" (operators), {owner, monitor} (a monitor).
+     * opts (the book): onPick(player, key) instead of watching, hint = the body's first line, back() = a «Back» button.
+     * @param {{ onPick?: (p: any, key: string) => any, hint?: any, back?: () => any }} [opts]
+     */
+    async function openList(player, scope, source, title, page = 0, opts = {}) {
         const id = player.id;
         if (busy.has(id) || viewing.isViewing(id)) return;
         const rights = (s) => (s === "all" ? "all" : s === "own" ? "own" : { owner: s.owner });
@@ -354,18 +387,20 @@ export function createEngine(ctx) {
         const shown = list.slice(page * PAGE, page * PAGE + PAGE);
         const monitorScope = typeof scope === "object";
         let first;
-        if (list.length) first = tr(`${NS}.list.hint`);
+        if (list.length) first = opts.hint ?? tr(`${NS}.list.hint`);
         else if (monitorScope) first = tr(`${NS}.list.empty_monitor`, scope.owner.name);
         else if (scope === "all") first = tr(`${NS}.list.empty_all`);
         else if (otherDimension > 0) first = tr(`${NS}.list.only_other_dim`, String(otherDimension));
         else first = tr(`${NS}.list.empty_own`);
         const body = [first];
         if (list.length && otherDimension > 0 && scope === "own") body.push(tr(`${NS}.list.other_dim`, String(otherDimension)));
+        if (list.length && !opts.onPick && !farCamsOn(settings)) body.push(tr(`${NS}.list.far_off`)); // setting 3
         if (pages > 1) body.push(tr(`${NS}.list.page`, String(page + 1), String(pages)));
         /** @type {{ text: any, icon?: string }[]} */
-        const buttons = shown.map((c) => ({ text: c.own || scope !== "all" ? tr(`${NS}.cam.name`, String(c.rec.n)) : tr(`${NS}.cam.name_owner`, tr(`${NS}.cam.name`, String(c.rec.n)), c.rec.on), icon: ICON }));
+        const buttons = shown.map((c) => ({ text: c.own || scope !== "all" ? displayName(c.rec) : tr(`${NS}.cam.name_owner`, displayName(c.rec), c.rec.on), icon: ICON }));
         const more = pages > 1 ? buttons.push({ text: tr(`${NS}.list.more`) }) - 1 : -1;
         const allBtn = scope === "own" && ctx.isAdmin(player) ? buttons.push({ text: tr(`${NS}.list.all_title`) }) - 1 : -1;
+        const back = opts.back ? buttons.push({ text: tr(`${NS}.book.btn.back`), icon: "textures/ui/arrow_left" }) - 1 : -1;
         const close = buttons.length === 0 ? buttons.push({ text: tr(`${NS}.list.close`) }) - 1 : -1;
         busy.add(id);
         let r;
@@ -375,14 +410,19 @@ export function createEngine(ctx) {
             busy.delete(id);
         }
         if (!r || r.canceled || r.selection === undefined || r.selection === close || !player.isValid) return;
-        if (r.selection === more) return openList(player, scope, source, title, (page + 1) % pages);
-        if (r.selection === allBtn) return openAll(player);
+        if (r.selection === back) return opts.back?.();
+        if (r.selection === more) return openList(player, scope, source, title, (page + 1) % pages, opts);
+        if (r.selection === allBtn) return openAll(player, opts.onPick ? opts : undefined);
         if (viewing.isViewing(id)) return; // a late answer while already watching: drop it
         // re-check after the answer: the rights, the monitor (same owner as at the tap) and the camera may have changed
         const sc = scopeNow(player, scope);
         if (!sc) { safe(() => player.sendMessage(tr(`${NS}.cmd.no_access`))); return; }
         if (monitorScope && mons.get(scope.monitor)?.o !== scope.owner.id) {
             safe(() => player.sendMessage(tr(`${NS}.exit.monitor_gone`)));
+            return;
+        }
+        if (monitorScope && !monitorUsable(player, scope.monitor)) { // setting 5 changed while the list was open
+            safe(() => player.sendMessage(tr(`${NS}.monitor.owner_only`, scope.owner.name)));
             return;
         }
         const again = visibleCameras(viewer(), [...cams].map(([key, rec]) => ({ key, rec })), rights(sc)).list
@@ -392,19 +432,25 @@ export function createEngine(ctx) {
             safe(() => player.sendMessage(tr(`${NS}.exit.camera_gone`)));
             return;
         }
+        if (opts.onPick) return opts.onPick(player, pick);
         startView(player, again, again.indexOf(pick), source, sc);
     }
     function openTablet(player) {
         openList(player, "own", { kind: "tablet" }, tr("V-Tablet"));
     }
-    function openAll(player) {
+    /** @param {any} player @param {{ onPick?: (p: any, key: string) => any, hint?: any, back?: () => any }} [opts] */
+    function openAll(player, opts) {
         if (!ctx.isAdmin(player)) return;
-        openList(player, "all", { kind: "command" }, tr(`${NS}.list.all_title`));
+        openList(player, "all", { kind: "command" }, tr(`${NS}.list.all_title`), 0, opts);
     }
     function openMonitor(player, key) {
         const rec = mons.get(key);
         if (!rec) {
             safe(() => player.sendMessage(tr(`${NS}.monitor.unregistered`)));
+            return;
+        }
+        if (!monitorUsable(player, key)) {
+            safe(() => player.sendMessage(tr(`${NS}.monitor.owner_only`, rec.on)));
             return;
         }
         openList(player, { owner: { id: rec.o, name: rec.on }, monitor: key }, { kind: "monitor", key }, tr(`${NS}.list.monitor_title`, rec.on));
@@ -436,15 +482,25 @@ export function createEngine(ctx) {
             const p = ev.player;
             if (viewing.isViewing(p.id)) { ev.cancel = true; return; } // no accidental actions while viewing
             const isMon = ev.block.typeId === MON;
-            const tablet = ev.itemStack?.typeId === TABLET;
-            if (!isMon && !tablet) return;
-            // the tablet on a block that does something (doors, chests, levers…) lets it act; sneak + tap opens the list
+            const item = ev.itemStack?.typeId;
+            const tablet = item === TABLET, book = item === BOOK;
+            if (!isMon && !tablet && !book) return;
+            // the tablet and the book on a block that does something (doors, chests, levers…) let it act; sneak + tap
+            // opens the list / the book (decision 9; the book follows the same rule: on PC and gamepad indoors the
+            // crosshair is nearly always on a block, and such a tap gives no itemUse)
             if (!isMon && isInteractiveBlock(ev.block.typeId, !!safe(() => ev.block.getComponent("minecraft:inventory"))) && !p.isSneaking) return;
             ev.cancel = true;
             if (!newPress(p.id, ev.isFirstEvent)) return;
             const { x, y, z } = ev.block.location;
-            const key = isMon ? monKey(ev.block.dimension.id, x, y, z) : undefined;
-            system.run(() => (key ? openMonitor(p, key) : openTablet(p)));
+            const d = ev.block.dimension.id;
+            if (isMon) {
+                const key = monKey(d, x, y, z);
+                system.run(() => openMonitor(p, key));
+            } else if (book) {
+                // the book on a V-Cam: its card (own camera, or any camera for an operator); else the book
+                const key = ev.block.typeId === CAM ? camKey(d, x, y, z) : undefined;
+                system.run(() => safe(() => (key && canSeeCard(p, key) ? ctx.openCard?.(p, key) : ctx.openBook?.(p))));
+            } else system.run(() => openTablet(p));
         });
         world.beforeEvents.playerBreakBlock.subscribe((ev) => {
             if (viewing.isViewing(ev.player.id)) ev.cancel = true;
@@ -461,9 +517,11 @@ export function createEngine(ctx) {
             if (msg) system.run(() => safe(() => p.onScreenDisplay.setActionBar(msg))); // the Watch button: show the line
         });
         world.afterEvents.itemUse.subscribe((ev) => {
-            if (ev.itemStack?.typeId !== TABLET || !loaded) return;
+            const t = ev.itemStack?.typeId;
+            if ((t !== TABLET && t !== BOOK) || !loaded) return;
             if (!newPress(ev.source.id, false)) return;
-            openTablet(ev.source);
+            if (t === TABLET) openTablet(ev.source);
+            else safe(() => ctx.openBook?.(ev.source));
         });
         world.afterEvents.playerButtonInput.subscribe((ev) => {
             const p = ev.player;
@@ -472,7 +530,18 @@ export function createEngine(ctx) {
         }, { buttons: [InputButton.Jump, InputButton.Sneak], state: ButtonState.Pressed });
         world.afterEvents.entityHurt.subscribe((ev) => {
             const id = ev.hurtEntity.id;
-            if (viewing.isViewing(id)) endView(id, "damage"); // a lethal hit: endView sees the player dead, keeps the marker
+            if (!viewing.isViewing(id)) return;
+            const st = live.get(id);
+            const hp = safe(() => ev.hurtEntity.getComponent("minecraft:health"));
+            // a lethal hit: endView sees the player dead, keeps the marker (death ends a view whatever setting 4 says)
+            if (damageExitOn(settings) || !st || !hp || hp.currentValue <= 0) { endView(id, "damage"); return; }
+            // setting 4 off: the view goes on, but the viewer is told (the HUD with the hearts is hidden)
+            const now = system.currentTick;
+            if (now - (st.hurtAt ?? -1e9) < HURT_NOTICE_GAP) return;
+            st.hurtAt = now;
+            const msg = tr(`${NS}.view.hurt`, String(Math.ceil(hp.currentValue)), String(Math.ceil(hp.effectiveMax)));
+            st.notice = { e: { msg }, until: now + NOTICE_TICKS };
+            safe(() => st.player.onScreenDisplay.setActionBar(msg));
         }, { entityTypes: ["minecraft:player"] });
         world.afterEvents.entityDie.subscribe((ev) => {
             const id = ev.deadEntity.id;
@@ -494,6 +563,8 @@ export function createEngine(ctx) {
             live.delete(ev.playerId);
             lastTap.delete(ev.playerId);
             busy.delete(ev.playerId);
+            placedThisTick.delete(ev.playerId);
+            limitToldAt.delete(ev.playerId);
         });
 
         // the view: confirmation of far cameras, the jump fallback, the joystick, the camera still there, the actionbar.
@@ -524,6 +595,8 @@ export function createEngine(ctx) {
                 if (checkNow) {
                     if (parseKey(sess.cam)?.dim !== safe(() => p.dimension.id)) { endView(id, "dimension"); continue; }
                     if (s.scope === "all" && !ctx.isAdmin(p)) { endView(id, "deop"); continue; } // de-opped
+                    // setting 5 switched to «owner and operators» while a guest watches through the monitor
+                    if (typeof s.scope === "object" && !monitorUsable(p, s.scope.monitor)) { endView(id, "monitorOwner"); continue; }
                     const tc = viewing.timeCheck(id, now); // the far-view limit (owner decision 10)
                     if (tc.length) {
                         run(p, id, tc, "timeLimit");
@@ -573,9 +646,139 @@ export function createEngine(ctx) {
         }, 2);
     }
 
+    // ── settings (decision 13) ───────────────────────────────────────────────────────
+    /**
+     * The one way settings change (the book, «Reset», the load, the E2E): applies what changed to the views that run
+     * (1: close times, 2: the pool's limit, 3: far views end, 5: guests are checked at once) and stores the values.
+     * @param {Record<string, string>} next choice ids (settings.js keeps them valid)
+     * @param {any} [by] the operator who changed them (logged; undefined = the load, nothing stored)
+     * @returns {string[]} the ids of the options that changed
+     */
+    function applySettings(next, by) {
+        const prev = settings;
+        settings = { ...next };
+        const changed = changedOptions(prev, settings);
+        const now = system.currentTick;
+        if (!by || changed.includes("farLimit")) {
+            for (const [id, fx] of viewing.setFarLimit(farLimitTicks(settings), now)) {
+                const st = live.get(id);
+                if (st?.player?.isValid) run(st.player, id, fx);
+            }
+        }
+        viewing.pool.limit = farSlots(settings);
+        if (!by || changed.includes("farCams")) for (const id of viewing.setFarOn(farCamsOn(settings))) endView(id, "farOff");
+        if (changed.includes("monitor")) {
+            for (const [id, st] of [...live]) {
+                if (typeof st.scope === "object" && st.player?.isValid && !monitorUsable(st.player, st.scope.monitor)) endView(id, "monitorOwner");
+            }
+        }
+        if (by) {
+            safe(() => world.setDynamicProperty(SETTINGS_PROP, serializeSettings(settings, settingsExtra)));
+            ctx.log(`settings changed by ${by.name}: ${changed.map((k) => `${k}=${settings[k]}`).join(" ") || "(nothing)"}`);
+        }
+        return changed;
+    }
+    function loadSettings() {
+        const raw = safe(() => world.getDynamicProperty(SETTINGS_PROP));
+        const p = parseStored(raw);
+        if (!p.ok) ctx.log(`settings unreadable, the defaults are used: ${String(raw).slice(0, 80)}`);
+        if (p.bad.length) ctx.log(`settings: unknown values ignored: ${p.bad.join(" ")}`);
+        settingsExtra = p.extra;
+        applySettings(p.values);
+        ctx.log(`settings: ${settingsText(settings)}`);
+    }
+
+    // ── camera names (decision 14) ───────────────────────────────────────────────────
+    /**
+     * Rename a camera from its card. Written over the record as it is NOW, and only if it is still the camera the card
+     * showed (same owner id and number): a camera broken meanwhile, or replaced by someone else's in the same cell, is
+     * never revived or taken over. Rights are checked now (owner, or an operator).
+     * @returns {{ ok?: true, error?: "gone" | "rights" | "too_long" | "chars", name?: string }}
+     */
+    function renameCamera(player, key, shown, raw) {
+        if (!player?.isValid) return { error: "gone" };
+        const cur = cams.get(key);
+        if (!cur || cur.o !== shown.o || cur.n !== shown.n) return { error: "gone" };
+        if (!owns(player, cur) && !ctx.isAdmin(player)) return { error: "rights" };
+        const c = cleanName(raw);
+        if (c.error) return { error: c.error, name: c.name };
+        const old = cur.nm ?? "";
+        /** @type {any} */
+        const rec = { ...cur };
+        if (c.name) rec.nm = c.name;
+        else delete rec.nm;
+        cams.set(key, rec);
+        world.setDynamicProperty(key, encodeCam(rec));
+        ctx.log(`rename ${key} "${old}" -> "${c.name}" by ${player.name}`);
+        if (!owns(player, cur)) {
+            // an operator renamed someone's camera: its owner hears about it (if in the game)
+            const owner = world.getPlayers().find((q) => owns(q, cur));
+            if (owner) safe(() => owner.sendMessage(tr(`${NS}.card.renamed_by_op`, displayName(cur), displayName(rec), player.name)));
+        }
+        return { ok: true, name: c.name };
+    }
+    /** May this player open this camera's card (and rename it)? Its owner, or an operator. */
+    function canSeeCard(player, key) {
+        const rec = cams.get(key);
+        return !!rec && (owns(player, rec) || ctx.isAdmin(player));
+    }
+    /** What a camera's card shows (own = the viewer owns it). undefined = no such camera any more. */
+    function cameraCard(key, viewer) {
+        const rec = cams.get(key);
+        const k = parseKey(key);
+        if (!rec || !k) return undefined;
+        const m = mountOf(statesOf(rec));
+        return {
+            key, rec, name: displayName(rec), own: !!viewer && owns(viewer, rec), owner: rec.on, n: rec.n,
+            x: k.x, y: k.y, z: k.z, dim: k.dim, mount: m.mount, dir: m.dir,
+        };
+    }
+    /** Who watches what now (the operators' «status and views» page). */
+    const viewers = () => [...viewing.sessions].map(([id, s]) => ({
+        id, name: live.get(id)?.player?.name ?? id, cam: s.cam, camName: camName(s.cam), far: !!s.area,
+    }));
+    /** An operator closes someone's view from the book: only if they still watch (no full unstick, unlike release()). */
+    function closeView(op, id) {
+        if (!ctx.isAdmin(op) || !viewing.isViewing(id)) return false;
+        endView(id, "command");
+        ctx.log(`view of ${live.get(id)?.player?.name ?? id} closed by ${op.name}`);
+        return true;
+    }
+
+    // ── setting 6: cameras per player — the V-Cam block's custom component (blocks/v_cam.json "vcams:cam_rules") ──
+    const placedThisTick = new Map(); // playerId → {tick, n}: placements let through in this tick (registered later)
+    const limitToldAt = new Map(); // playerId → tick of the last «limit» line (held taps repeat)
+    const camRules = {
+        /** @param {any} e BlockComponentPlayerPlaceBeforeEvent (read-only: only cancel; the message via system.run) */
+        beforeOnPlayerPlace(e) {
+            const p = e.player;
+            if (!p || !loaded) return;
+            const limit = perPlayerLimit(settings);
+            if (limit == null || ctx.isAdmin(p)) return;
+            const now = system.currentTick;
+            const t = placedThisTick.get(p.id);
+            const extra = t && t.tick === now ? t.n : 0;
+            let mine = 0;
+            for (const r of cams.values()) if (owns(p, r)) mine++;
+            if (mine + extra < limit) {
+                placedThisTick.set(p.id, { tick: now, n: extra + 1 });
+                return;
+            }
+            e.cancel = true;
+            if (now - (limitToldAt.get(p.id) ?? -1e9) < 40) return;
+            limitToldAt.set(p.id, now);
+            const pid = p.id;
+            system.run(() => {
+                const q = playerById(pid);
+                if (q) safe(() => q.sendMessage(tr(`${NS}.cam.limit`, String(limit), String(mine))));
+            });
+        },
+    };
+
     // ── init (worldLoad, fail-closed in main.js) ─────────────────────────────────────
     function init() {
         load();
+        loadSettings();
         for (const name of AreaPool.allNames()) for (const d of DIMS) cmdOk(d, `tickingarea remove ${name}`);
         for (const p of world.getPlayers()) restoreMarker(p);
         loaded = true;
@@ -597,7 +800,7 @@ export function createEngine(ctx) {
         return restoreMarker(player);
     }
     const isViewing = (player) => viewing.isViewing(player.id);
-    const counts = () => ({ cams: cams.size, mons: mons.size, viewers: viewing.sessions.size, areas: viewing.pool.inUse(), budget: viewing.pool.budget });
+    const counts = () => ({ cams: cams.size, mons: mons.size, viewers: viewing.sessions.size, areas: viewing.pool.inUse(), budget: Math.min(viewing.pool.budget, viewing.pool.limit) });
     /** Who holds which area (for /vcams:status). */
     const areaHolders = () => [...viewing.pool.areas.keys()].map((name) => ({
         name, holders: viewing.pool.holdersOf(name).map((h) => live.get(h)?.player?.name ?? h),
@@ -606,7 +809,9 @@ export function createEngine(ctx) {
     return {
         subscribe, init, release, exitSelf, isViewing, counts, areaHolders, openList, openTablet, openAll, openMonitor,
         startView, stepView, endView,
+        applySettings, settings: () => ({ ...settings }), renameCamera, cameraCard, canSeeCard, viewers, closeView, camRules,
+        displayName, camName, monitorUsable, ownCount: (player) => [...cams.values()].filter((r) => owns(player, r)).length,
         // for the E2E build
-        _: { cams, mons, viewing, live, probe, register, unregister, restoreMarker, MARKER, suspect, test },
+        _: { cams, mons, viewing, live, probe, register, unregister, restoreMarker, MARKER, suspect, test, placedThisTick },
     };
 }

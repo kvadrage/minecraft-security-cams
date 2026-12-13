@@ -10,6 +10,9 @@
     },
     "vcams_v_tablet": {
       "textures": "textures/items/vcams/v_tablet"
+    },
+    "vcams_v_book": {
+      "textures": "textures/items/vcams/v_book"
     }
   }
 }

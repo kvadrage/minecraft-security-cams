@@ -20,6 +20,20 @@ export function tr(key, ...args) {
 }
 export const txt = (text) => ({ text });
 
+/**
+ * An argument of a message described as data (view.js effects, book_content.js lines): { ticks } → a duration,
+ * { key } → a lang key, anything else → plain text (never a lang key: a camera's name stays literal).
+ * @param {any} a
+ */
+export function argRaw(a) {
+    if (a && typeof a === "object") {
+        if ("ticks" in a) return durationRaw(a.ticks);
+        if ("key" in a) return { translate: a.key };
+        if ("text" in a || "translate" in a || "rawtext" in a) return a; // already a RawMessage
+    }
+    return { text: String(a) };
+}
+
 /** Concatenate RawMessages / strings (empty parts are dropped). */
 export function cat(...parts) {
     return { rawtext: parts.filter((p) => p !== undefined && p !== null && p !== "").map(asRaw) };

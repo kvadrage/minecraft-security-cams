@@ -52,7 +52,8 @@
       "minecraft:map_color": "#c9ced4",
       "minecraft:movable": {
         "movement_type": "immovable"
-      }
+      },
+      "vcams:cam_rules": {}
     },
     "permutations": [
       {
