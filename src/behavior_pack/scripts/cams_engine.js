@@ -224,7 +224,7 @@ export function createEngine(ctx) {
                     case "marker": player.setDynamicProperty(MARKER, JSON.stringify({ locked: st.locked, hud: st.hud, touch: st.touch })); break;
                     case "bar": {
                         const msg = tr(e.key, camName(e.cam, player), String(e.index), String(e.total));
-                        if (e.notice) st.notice = { msg, until: e.key === `${NS}.view.connecting` ? Infinity : system.currentTick + NOTICE_TICKS };
+                        if (e.notice) st.notice = { msg, until: e.key === `${NS}.view.connecting` ? Infinity : system.currentTick + (e.ticks ?? NOTICE_TICKS) };
                         else { st.bar = msg; st.notice = undefined; }
                         player.onScreenDisplay.setActionBar(msg);
                         break;
@@ -519,6 +519,11 @@ export function createEngine(ctx) {
                 if (checkNow) {
                     if (parseKey(sess.cam)?.dim !== safe(() => p.dimension.id)) { endView(id, "dimension"); continue; }
                     if (s.scope === "all" && !ctx.isAdmin(p)) { endView(id, "deop"); continue; } // de-opped
+                    const tc = viewing.timeCheck(id, now); // the far-view limit (owner decision 10)
+                    if (tc.length) {
+                        run(p, id, tc, "timeLimit");
+                        if (!viewing.isViewing(id)) continue;
+                    }
                 }
                 const b = checkNow || !sess.confirmed ? blockAt(sess.cam) : undefined;
                 if (b && b.typeId !== CAM) {

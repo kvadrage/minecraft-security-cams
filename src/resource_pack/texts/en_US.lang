@@ -46,4 +46,7 @@ vcams.exit.no_area=No signal: the world's ticking areas are all taken. Try again
 vcams.exit.signal_lost=Signal lost: the camera's area didn't load.
 vcams.exit.pool_full=No signal: too many far cameras are being watched right now. Try again later.
 vcams.exit.deop=You are no longer an operator, so the view is closed.
+vcams.view.time_warning=%s ∙ %s of %s ∙ closes in 30 s
+vcams.view.time_warning_chat=A far camera can be watched for 10 minutes in a row: this view closes in 30 seconds. You can open it again right away.
+vcams.exit.time_limit=10 minutes are up: the far camera view is closed. You can open it again.
 vcams.cmd.not_viewing_self=You aren't watching a camera.

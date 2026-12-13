@@ -113,10 +113,15 @@ export function joystick(zone, x) {
 export const EXIT_MESSAGES = {
     jump: null, leave: null, command: "vcams.exit.released", self: null, damage: "vcams.exit.damage", death: null,
     respawn: null, dimension: null, gamemode: null, cameraGone: "vcams.exit.camera_gone", monitorGone: "vcams.exit.monitor_gone",
-    signalLost: "vcams.exit.signal_lost", noArea: "vcams.exit.no_area", deop: "vcams.exit.deop", reload: null, reopen: null,
+    signalLost: "vcams.exit.signal_lost", noArea: "vcams.exit.no_area", deop: "vcams.exit.deop", timeLimit: "vcams.exit.time_limit",
+    reload: null, reopen: null,
 };
 
 const UNCONFIRMED_RETRY = 100; // ticks without the chunk → re-add the area once
+/** Owner decision 10 (2026-12-12): a far view (one that holds an area) closes after 10 minutes in a row… */
+export const FAR_LIMIT = 12000;
+/** …with a warning 30 s before. */
+export const FAR_WARN = 600;
 /** A plan that ran no command (no area, or one we already hold / share): the camera can be shown at once if loaded. */
 const quick = (pl) => pl.kind === "none" || pl.kind === "keep" || pl.kind === "share";
 const UNCONFIRMED_GIVE_UP = 200; // → «signal lost»
@@ -126,9 +131,11 @@ const UNCONFIRMED_GIVE_UP = 200; // → «signal lost»
  * registered camera the viewer may watch; near = close to the viewer; loaded = the server has its chunk.
  */
 export class Viewing {
-    constructor({ budget = 4 } = {}) {
+    constructor({ budget = 4, farLimit = FAR_LIMIT, farWarn = FAR_WARN } = {}) {
         this.pool = new AreaPool(budget);
         this.sessions = new Map(); // playerId → session
+        this.farLimit = farLimit; // ticks (the E2E shortens them)
+        this.farWarn = farWarn;
     }
     isViewing(id) {
         return this.sessions.has(id);
@@ -162,7 +169,10 @@ export class Viewing {
         const cam = list[index];
         if (pl.kind !== "none") this.pool.commit(id, pl, p.dim, p.cx, p.cz, null);
         const confirmed = quick(pl) && !!p.loaded;
-        const s = { list: [...list], index, cam, area: pl.name, source, since: now, confirmed, pose: p.pose, retried: false, waitFrom: now };
+        const s = {
+            list: [...list], index, cam, area: pl.name, source, since: now, confirmed, pose: p.pose, retried: false, waitFrom: now,
+            farSince: pl.kind === "none" ? null : now, warned: false, // the far-view clock (owner decision 10)
+        };
         this.sessions.set(id, s);
         /** @type {Effect[]} */
         const fx = [{ do: "fade" }];
@@ -225,6 +235,9 @@ export class Viewing {
         if (pl.kind === "none") gone = old ? this.pool.release(id, old) : null;
         else gone = this.pool.commit(id, pl, c.p.dim, c.p.cx, c.p.cz, old);
         Object.assign(s, { index: c.i, cam: c.cam, area: pl.name, pose: c.p.pose, retried: false, waitFrom: now });
+        // the far-view clock runs while the session holds an area: far → far keeps it, a near camera stops it
+        if (pl.kind === "none") Object.assign(s, { farSince: null, warned: false });
+        else if (s.farSince == null) s.farSince = now;
         s.confirmed = quick(pl) && !!c.p.loaded;
         /** @type {Effect[]} */
         const fx = [{ do: "fade" }];
@@ -232,6 +245,23 @@ export class Viewing {
         else fx.push({ do: "bar", key: "vcams.view.connecting", cam: c.cam, index: c.i + 1, total: s.list.length, notice: true });
         if (gone) fx.push({ do: "areaRemove", name: gone });
         return fx;
+    }
+
+    /**
+     * Owner decision 10: a far view closes after farLimit ticks in a row (counted while it holds an area), with one
+     * warning farWarn ticks before — a notice on the bottom line until the end and a chat line. Near views: no limit.
+     */
+    timeCheck(id, now) {
+        const s = this.sessions.get(id);
+        if (!s || s.farSince == null) return [];
+        const t = now - s.farSince;
+        if (t >= this.farLimit) return this.exit(id, "timeLimit");
+        if (t < this.farLimit - this.farWarn || s.warned) return [];
+        s.warned = true;
+        return [
+            { do: "bar", key: "vcams.view.time_warning", cam: s.cam, index: s.index + 1, total: s.list.length, notice: true, ticks: this.farLimit - t },
+            { do: "say", key: "vcams.view.time_warning_chat" },
+        ];
     }
 
     /** End the view (every exit path). alive = false: the player is dead or gone — only world effects; the marker stays. */

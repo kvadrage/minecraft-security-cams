@@ -576,6 +576,7 @@ test("view: picking a camera locks the player and hides the HUD; jump, damage an
 
 test("far camera: an area gates the view, two viewers share it, it goes with the last; a full pool or a full world = no area", async () => {
     const pool = E().viewing.pool, budget0 = pool.budget;
+    const lim0 = E().viewing.farLimit, warn0 = E().viewing.farWarn;
     const farLoc = { x: 400, y: Y, z: 4 }, far2 = { x: 480, y: Y, z: 4 };
     // a block 2 chunks from each camera: only our radius-2 area loads it (the test's own radius-1 areas never did), so
     // seeing it loaded proves that our area — not a leftover of e2e_far1/e2e_far2 — loaded the camera
@@ -662,9 +663,24 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own");
         check("F3 the world refuses the area: no view, no phantom slot in the pool", !E().viewing.isViewing(a.id) && pool.inUse() === 0, { viewing: E().viewing.session(a.id), inUse: pool.inUse() });
         check("F3 …and says so", CHAT.ok && chatWith(c4, a.name, "vcams.exit.no_area").length === 1, chats.slice(c4));
-        // F6: a viewer who leaves (disconnects) while watching a far camera takes the area with them
+        // F7 (owner decision 10): a far view closes after 10 minutes in a row, warned 30 s before — shortened here
         for (const n of foreign.splice(0)) cmdQuiet(`tickingarea remove ${n}`);
         await sleep(2);
+        E().viewing.farLimit = 120;
+        E().viewing.farWarn = 60;
+        const c7 = chats.length;
+        M.engine.startView(b, [fk1], 0, { kind: "command" }, "all");
+        check("F7 setup: a far view has a clock", E().viewing.session(b.id)?.farSince != null, E().viewing.session(b.id));
+        await waitFor(() => chatWith(c7, b.name, "vcams.view.time_warning_chat").length > 0, 100, 5);
+        check("F7 the warning comes before the limit, once, and the view goes on", CHAT.ok &&
+            chatWith(c7, b.name, "vcams.view.time_warning_chat").length === 1 && E().viewing.isViewing(b.id), chats.slice(c7));
+        await waitFor(() => !E().viewing.isViewing(b.id), 100, 5);
+        check("F7 the limit ends the view and frees the area", !E().viewing.isViewing(b.id) && pool.inUse() === 0 &&
+            enabled(b, "Movement") === true, pool.inUse());
+        check("F7 …and says so", CHAT.ok && chatWith(c7, b.name, "vcams.exit.time_limit").length === 1, chats.slice(c7));
+        E().viewing.farLimit = lim0;
+        E().viewing.farWarn = warn0;
+        // F6: a viewer who leaves (disconnects) while watching a far camera takes the area with them
         M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own");
         const n6 = E().viewing.session(a.id)?.area;
         check("F6 watching a far camera again", !!n6 && pool.inUse() === 1, E().viewing.session(a.id));
@@ -676,6 +692,8 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
     } finally {
         scriptedEnd();
         pool.budget = budget0;
+        E().viewing.farLimit = lim0;
+        E().viewing.farWarn = warn0;
         for (const n of foreign) cmdQuiet(`tickingarea remove ${n}`);
         removeSims();
         for (const k of [...E().cams.keys()]) if (k.includes("|400|") || k.includes("|480|")) E().unregister(k);

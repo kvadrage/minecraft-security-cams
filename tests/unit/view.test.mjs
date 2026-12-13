@@ -1,7 +1,7 @@
 // The view state machine (src/behavior_pack/scripts/view.js): area plans, the gate, confirmation, switching, exits.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AreaPool, Viewing, joystick, chunkOf, EXIT_MESSAGES, AREA_NAMES_MAX } from "../../src/behavior_pack/scripts/view.js";
+import { AreaPool, Viewing, joystick, chunkOf, EXIT_MESSAGES, AREA_NAMES_MAX, FAR_LIMIT, FAR_WARN } from "../../src/behavior_pack/scripts/view.js";
 
 const OW = "minecraft:overworld";
 const ops = (fx) => fx.map((e) => e.do);
@@ -290,4 +290,42 @@ test("open(): the «no area» message is the engine's (our names all in use vs t
     assert.equal(v.isViewing("p"), false);
     assert.equal(EXIT_MESSAGES.deop, "vcams.exit.deop");
     assert.equal(EXIT_MESSAGES.noArea, "vcams.exit.no_area");
+});
+
+test("far-view limit (owner decision 10): one warning 30 s before, then the exit; far → far keeps the clock; near views have none", () => {
+    assert.equal(FAR_LIMIT, 12000, "10 minutes");
+    assert.equal(FAR_WARN, 600, "30 s");
+    assert.equal(new Viewing().farLimit, FAR_LIMIT);
+    const v = new Viewing({ budget: 4, farLimit: 1000, farWarn: 100 });
+    const t = { far: cam(400), far2: cam(480), near: cam(10, { near: true, loaded: true }) };
+    openWith(v, "p", ["far", "far2", "near"], 0, { kind: "tablet" }, t.far);
+    assert.equal(v.session("p").farSince, 0);
+    assert.deepEqual(v.timeCheck("p", 899), []);
+    const w = v.timeCheck("p", 900);
+    assert.deepEqual(ops(w), ["bar", "say"]);
+    assert.equal(w[0].key, "vcams.view.time_warning");
+    assert.equal(w[0].notice, true);
+    assert.equal(w[0].ticks, 100, "the notice lasts until the end");
+    assert.equal(w[1].key, "vcams.view.time_warning_chat");
+    assert.deepEqual(v.timeCheck("p", 950), [], "warned once");
+    stepWith(v, "p", +1, probeOf(t), 960); // far → far: the clock keeps running
+    assert.equal(v.session("p").farSince, 0);
+    const x = v.timeCheck("p", 1000);
+    assert.equal(v.isViewing("p"), false);
+    assert.ok(ops(x).includes("areaRemove"), "the area goes with the view");
+    assert.equal(x.at(-1).key, "vcams.exit.time_limit");
+    assert.equal(EXIT_MESSAGES.timeLimit, "vcams.exit.time_limit");
+    // a reopen starts a new clock; a near camera stops it; back to a far one starts it again
+    const t2 = { far: t.far, near: t.near };
+    v.open("p", ["far", "near"], 0, { kind: "tablet" }, t.far, v.plan("p", t.far), 2000);
+    assert.equal(v.session("p").farSince, 2000);
+    stepWith(v, "p", +1, probeOf(t2), 2500);
+    assert.equal(v.session("p").farSince, null);
+    assert.equal(v.session("p").warned, false);
+    assert.deepEqual(v.timeCheck("p", 99999), [], "near views have no limit");
+    stepWith(v, "p", +1, probeOf(t2), 3000);
+    assert.equal(v.session("p").farSince, 3000);
+    // a near view never gets a clock
+    openWith(v, "q", ["near"], 0, { kind: "tablet" }, t.near);
+    assert.equal(v.session("q").farSince, null);
 });

@@ -19,6 +19,10 @@ Owner decisions:
 - 2026-12-12: the block looks (docs/stage0/05-blocks.jpg) and the recipes (DESIGN.md «Рецепты»: V-Cam ` I /IGI/ R `,
   V-Monitor `III/IGI/ R `, V-Tablet `CGC/CRC/CCC`; I iron ingot, G glass pane, R redstone, C copper ingot) approved
   («Да, утверждаю»). Joystick left/right camera switching is added on top of sneak = next.
+- 2026-12-12: the design critique's questions answered «Да, все три» (DESIGN.md decisions 9–11): Q1 = B — the tablet
+  lets doors, containers, switches… act as usual, sneak + tap opens the list; Q2 = B — a far view (one holding a
+  ticking area) closes after 10 minutes in a row, warned 30 s before, reopen at once, near views unlimited; Q3 = B —
+  an operator's tablet = own cameras + an «All cameras» button, the bottom line names the owner of others' cameras.
 
 ## Owner and conventions (from Prank Chest — keep them)
 - **Messages to the owner are in Russian** — every message, including short progress notes during long runs.
@@ -46,7 +50,7 @@ Owner decisions:
 ## Current version
 **v0.1.0** — in development on `feat/v0.1` (2026-12-12): blocks, items, recipes and the whole camera engine are
 implemented and reviewed (design critique + feature review, both folded in); nothing released. The pack icon is a
-placeholder (pixel-art camera). Owner questions Q1–Q3 (QUESTIONS.md) pending; their recommended defaults are in.
+placeholder (pixel-art camera). Owner questions Q1–Q3 answered 2026-12-12 (B / B: the 10-minute far-view limit / B).
 
 ## Tech stack
 - `@minecraft/server` **2.1.0** + `@minecraft/server-ui` **2.0.0** (stable), `min_engine_version` 1.21.100.
@@ -119,7 +123,8 @@ The authoritative description is `docs/v0.1-SPEC.md` §3–§4 (with the exit-pa
   A just-removed area name is avoided; when it can't be (a move, a re-add), its add runs 2 ticks later, is cancelled
   if the area was removed meanwhile, and a late refusal ends the waiting views («нет зоны»). A switch the world has no
   slot for moves the viewer's own area; a re-add goes to the area's own place, once per area. The bottom line names
-  the owner of someone else's camera.
+  the owner of someone else's camera. A far view closes after 10 minutes in a row (owner decision 10: `timeCheck` in
+  view.js, a notice + a chat line 30 s before; far → far keeps the clock, a near camera stops it).
 
 Patterns that worked (§4): logic in pure modules
 with no Minecraft imports + unit tests; before-events and command callbacks are read-only → writes, `form.show`,

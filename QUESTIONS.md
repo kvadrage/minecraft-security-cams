@@ -18,7 +18,8 @@ Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off
   (script-run); an operator's «All cameras» button; a de-opped operator's view ends; a monitor removed under its
   viewer, or broken while its list is open; a full pool / a full world = no view, with the right message; deferred
   area adds; a switch in a full world moves the viewer's own area; a viewer who leaves takes the area away; the
-  «faces a block» warning (stone yes; grass, glass, carpet no);
+  far-view limit (shortened: the warning, then the exit); the «faces a block» warning (stone yes; grass, glass,
+  carpet no);
 - real-client bots (cheats off, Members): the tablet's real form, the view packets, the damage exit, a real monitor
   tap, a Member's `/vcams:list` refused, a Member typing `/vcams:exit`, the tablet on a chest opens the chest;
 - the retail game 1.26.70.3 on Android (emulator, touch), English and Russian: placement by touch, the tablet's
@@ -50,12 +51,11 @@ V7. **Two players**: a friend taps your monitor (sees your cameras), uses their 
   monitor = its owner's, operators all; jump exit, sneak next (+ joystick); exit on damage; recipes; custom models;
   Script API 2.1.0).
 - (2026-12-12) Block looks and recipes approved.
+- (2026-12-12) The design critique's Q1–Q3, «Да, все три»: the tablet lets interactive blocks act (sneak + tap = the
+  list); far views close after 10 minutes in a row with a 30-s warning (near views unlimited); an operator's tablet =
+  own cameras + «All cameras», the bottom line names other owners.
 
 ## Open questions
 
 - The pack icon is a placeholder (pixel-art camera) — the owner may want another one.
 - Cameras/monitors placed by commands or structures aren't registered (v0.1). A `/vcams:claim` in v0.2?
-- Q1–Q3 of the design critique (asked 2026-12-12; the recommended defaults are implemented until the owner answers):
-  Q1 the tablet on blocks — B (doors, containers, switches act; sneak + tap opens the list); Q2 a time limit for far
-  views — none yet (recommended: 10 minutes with a warning); Q3 the operators' tablet — B (own cameras + «All
-  cameras»).
