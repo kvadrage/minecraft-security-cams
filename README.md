@@ -27,10 +27,10 @@ mine, keep an eye on the base while you are far away — even hundreds of blocks
 
 - **V-Cam** (crafting table: iron ×3, glass pane, redstone dust) — place it on a wall (it looks away from the wall),
   on the floor or under a ceiling (it looks toward you). Each of your cameras gets a number: «Camera 1», «Camera 2»…
-- **V-Tablet** (copper ×7, glass pane, redstone dust) — use it anywhere (touch: the **Watch** button; PC: right-click)
+- **V-Tablet** (copper ×6, diamond, glass pane, redstone dust) — use it anywhere (touch: the **Watch** button; PC: right-click)
   to pick one of **your** cameras. Doors, chests and levers still work while you hold it (sneak to open the list on
   them). Operators also get an **All cameras** button.
-- **V-Monitor** (iron ×5, glass pane, redstone dust) — stands on a desk or a floor; anyone who taps it gets the
+- **V-Monitor** (iron ×4, diamond, glass pane, redstone dust) — stands on a desk or a floor; anyone who taps it gets the
   cameras of the monitor's owner. Its screen lights up while someone watches through it.
 - **In the view:** jump — leave; sneak or the joystick right — next camera; joystick left — previous one.
 - Everyone: `/vcams:exit` (leave the view). Operators: `/vcams:status`, `/vcams:list` (every camera),

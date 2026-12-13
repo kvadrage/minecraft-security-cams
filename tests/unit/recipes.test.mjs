@@ -1,5 +1,6 @@
-// Recipes: exactly the ones the owner approved (docs/DESIGN.md «Рецепты», 2026-12-12) and no collision with a
-// vanilla shaped recipe (Prank Chest v0.1's recipe was the note block's). Vanilla recipes come from the BDS cache
+// Recipes: exactly the ones the owner approved (docs/DESIGN.md «Рецепты», 2026-12-12; a diamond in the monitor's and
+// the tablet's, decision 12) and no collision with a vanilla shaped recipe (Prank Chest v0.1's recipe was the note
+// block's). Vanilla recipes come from the BDS cache
 // (tests/e2e/.data-*/behavior_packs/vanilla/__brarchive/recipes.brarchive: JSON documents inside an archive).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,8 +12,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DIR = join(ROOT, "src/behavior_pack/recipes");
 const APPROVED = {
     "vcams:v_cam": { pattern: [" I ", "IGI", " R "], key: { I: "minecraft:iron_ingot", G: "minecraft:glass_pane", R: "minecraft:redstone" } },
-    "vcams:v_monitor": { pattern: ["III", "IGI", " R "], key: { I: "minecraft:iron_ingot", G: "minecraft:glass_pane", R: "minecraft:redstone" } },
-    "vcams:v_tablet": { pattern: ["CGC", "CRC", "CCC"], key: { C: "minecraft:copper_ingot", G: "minecraft:glass_pane", R: "minecraft:redstone" } },
+    "vcams:v_monitor": { pattern: ["IDI", "IGI", " R "], key: { I: "minecraft:iron_ingot", D: "minecraft:diamond", G: "minecraft:glass_pane", R: "minecraft:redstone" } },
+    "vcams:v_tablet": { pattern: ["CGC", "CRC", "CDC"], key: { C: "minecraft:copper_ingot", D: "minecraft:diamond", G: "minecraft:glass_pane", R: "minecraft:redstone" } },
 };
 const ours = () => readdirSync(DIR).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(DIR, f), "utf8"))["minecraft:recipe_shaped"]);
 

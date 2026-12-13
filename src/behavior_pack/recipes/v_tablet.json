@@ -10,7 +10,7 @@
         "pattern": [
             "CGC",
             "CRC",
-            "CCC"
+            "CDC"
         ],
         "key": {
             "C": {
@@ -21,6 +21,9 @@
             },
             "R": {
                 "item": "minecraft:redstone"
+            },
+            "D": {
+                "item": "minecraft:diamond"
             }
         },
         "unlock": [
