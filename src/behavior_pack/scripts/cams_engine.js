@@ -363,6 +363,8 @@ export function createEngine(ctx) {
                 }
                 const sess = viewing.session(id);
                 if (sess && checkNow) {
+                    // another dimension without the event (seen with simulated players): the camera can't be seen from there
+                    if (parseKey(sess.cam)?.dim !== safe(() => p.dimension.id)) { endView(id, "dimension"); continue; }
                     const b = blockAt(sess.cam);
                     if (b && b.typeId !== CAM) unregister(sess.cam); // the camera was replaced (/setblock …)
                 }

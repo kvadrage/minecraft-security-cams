@@ -207,6 +207,17 @@ players Members.
   can't move the blocks); `player.id` of a real (xuid) player is the same after a rejoin, offline bots get a new id
   per join (match owners by id, then by name); `setCamera` yaw 180 N / 0 S / −90 E / 90 W, pitch > 0 = down; the
   actionbar is visible with the HUD hidden but fades after ~3 s, and "·" looks like a dash in the pixel font.
+- **v0.1 retail walk (2026-12-12, 1.26.70.3, EN + RU):** a touch placement registers cameras (chat line); the tablet's
+  `minecraft:interact_button` with a CUSTOM lang key shows «Watch»/«Смотреть»; the list, the view, the actionbar (the
+  Russian line fits on one line), sneak/joystick switching, jump exit, the monitor list and its screen state, a far
+  camera at 300 blocks (fade → view; area `vcams_v1` added and removed), the damage exit — all as designed. A far
+  camera logs a content-log WARN "Placing the camera outside a loaded and ticking chunk is not supported" while its
+  area loads; the view still comes up.
+- Simulated players: `interactWithBlock` on our monitor fires NO `playerInteractWithBlock` (the bots cover the tap);
+  `useItemInSlot` fires `itemUse`; a teleport to another dimension did not end the view through
+  `playerDimensionChange` → the engine also compares the viewer's dimension with the camera's every 10 ticks.
+- `system.runInterval(fn, 2)` + `system.currentTick % 10 === 0` never fires when the interval started on an odd tick
+  → count the runs instead (bug found by the E2E, fixed).
 - `scene.sh` scenes can't be restarted in place (the console FIFO exists) and a restarted server can't be re-joined
   until the game restarts (playbook §15) — test restarts with BDS + bots, not the scene.
 - Bot input flags (`*_raw` in `player_auth_input`) do NOT trigger `playerButtonInput` on BDS 1.26.66.1 (bedrock-protocol

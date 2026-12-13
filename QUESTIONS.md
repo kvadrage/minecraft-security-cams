@@ -6,20 +6,45 @@
 
 Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off**.
 
-**Already proven without a screen** (don't re-check by hand): unit tests (lang files, names, text rules, RP assets),
-the headless E2E suite (`tests/e2e/run.sh`: the add-on loads, commands, the scripted player's pages, persistence
-across a restart), `--nocheats`, the real-client bots (`--bots`: a real Operator types `/vcams:status` with cheats
-off and gets the form; the engine refuses a Member), the rendering client walk (`tools/client-emu`). **Only a person
-can judge** — so these are what to look at by hand (the beta tester: `docs/BETA-TEST-ru.md`):
+**Already proven without a person** (don't re-check by hand):
+- unit tests: records, lists, view poses of all 12 placements, the view state machine and its effect order, the
+  ticking-area pool, joystick hysteresis, lang files, names, recipes (no vanilla collision), RP assets;
+- E2E with simulated players (BDS 1.26.13.1 / 1.26.66.1 / 1.26.70.3; smoke 1.21.100.7): blocks load, every placement
+  state, placement on a wall/floor/ceiling, pistons can't move them, breaking drops the item, registry (owner,
+  numbers, unregister on break / `/setblock`), lists (own / operator / monitor), the view (locks, HUD, marker), every
+  exit path (jump, damage, death, dimension, game mode, camera gone, `/vcams:release`), far cameras' ticking areas,
+  marker restore, the registry after a restart;
+- real-client bots (cheats off, Members): the tablet's real form, the view packets, the damage exit, a real monitor
+  tap, a Member's `/vcams:list` refused;
+- the retail game 1.26.70.3 on Android (emulator, touch), English and Russian: placement by touch, the tablet's
+  «Watch/Смотреть» button, the list, the view and its actionbar, sneak / joystick switching, jump exit, the monitor's
+  list and screen, a far camera (fade, area added and removed), the damage exit.
 
-V1. **Status page** — `/vcams:status` in chat → a page titled «V-Cams» with the version and «Работает: …».
-    Text readable, one pixel font everywhere, nothing cut off, no `vcams.…` keys.
-V2. … (each item: what to do, what should happen, how to tell it failed)
+**Only a person can judge** (the beta tester: `docs/BETA-TEST-ru.md`):
+
+V1. **Looks.** A V-Cam on a wall, on the floor and under a ceiling; a V-Monitor on a desk. Do they look like a
+    security camera and a monitor at your GUI scale? Do they face the right way (a wall camera looks away from the
+    wall, a floor/ceiling camera toward where you stood)?
+V2. **The view.** Tablet → a camera: is the picture where the camera's lens is? Is the line at the bottom («Камера 1 ∙
+    1 из 2 ∙ прыжок — выход, присесть — дальше») readable and not cut off on your screen?
+V3. **Keyboard / gamepad** (Windows 1.26.13): Space leaves the view, Shift goes to the next camera; right-click with
+    the tablet opens the list. On iPad: the «Смотреть» button, jump/sneak buttons.
+V4. **Sound while watching**: do you hear what happens at the camera or around your character? (Unverified: the
+    emulator records no sound.)
+V5. **Far camera** (200+ blocks): the black «Подключение…» screen, then the view — how long on your device? Mobs move?
+V6. **Recipes** (survival): the crafting table and the recipe book show V-Cam, V-Monitor, V-Tablet.
+V7. **Two players**: a friend taps your monitor (sees your cameras), uses their own tablet (sees only theirs); while
+    you watch, your character stands still where you left it.
 
 ## Design questions — answered (the owner's decisions, with dates)
 
-- (YYYY-MM-DD) …
+- (2026-12-12) Names: V-Cams, `vcams`, «V-камера» / «V-монитор» / «V-планшет».
+- (2026-12-12) All seven recommendations of `docs/DESIGN.md` accepted (far cameras via ticking areas; tablet = own,
+  monitor = its owner's, operators all; jump exit, sneak next (+ joystick); exit on damage; recipes; custom models;
+  Script API 2.1.0).
+- (2026-12-12) Block looks and recipes approved.
 
 ## Open questions
 
-- …
+- The pack icon is a placeholder (pixel-art camera) — the owner may want another one.
+- Cameras/monitors placed by commands or structures aren't registered (v0.1). A `/vcams:claim` in v0.2?
