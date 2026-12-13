@@ -66,6 +66,10 @@ V7. **Two players**: a friend taps your monitor (sees your cameras), uses their 
 - (2026-12-12) The design critique's Q1–Q3, «Да, все три»: the tablet lets interactive blocks act (sneak + tap = the
   list); far views close after 10 minutes in a row with a 30-s warning (near views unlimited); an operator's tablet =
   own cameras + «All cameras», the bottom line names other owners.
+- (2026-12-12) «Да, в бету»: the public repo and the pre-release v0.1.0-beta.
+- (2026-12-12) Before the beta (DESIGN.md decisions 12–14): a diamond in the monitor's and the tablet's recipes; a
+  book with instructions for everyone and settings + tools for operators in this beta (the six proposed settings);
+  cameras can get their own names.
 
 ## Open questions
 

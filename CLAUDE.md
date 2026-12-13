@@ -8,7 +8,7 @@ impossible in Bedrock (stage 0, `docs/DESIGN.md`).
 
 Owner decisions:
 - 2026-12-12: name **V-Cams**, namespace `vcams`, items «V-камера» (V-Cam), «V-монитор» (V-Monitor), «V-планшет»
-  (V-Tablet); repo `kvadrage/minecraft-security-cams` (the GitHub repo is NOT created yet — needs the owner's yes).
+  (V-Tablet); repo `kvadrage/minecraft-security-cams` (public; created after the owner's «Да, в бету», below).
 - 2026-12-12: stage 0 done (`docs/DESIGN.md`). The owner accepted all seven recommendations («Да, все 7»):
   1. far cameras: `setCamera` + a temporary ticking area while someone watches (any distance in the same dimension;
      fallback: near cameras only); 2. the tablet shows your own cameras, a monitor shows its owner's cameras to anyone
@@ -16,13 +16,28 @@ Owner decisions:
      viewer takes damage; 5. survival recipes for all three items — show them to the owner before implementing;
      6. custom block models for the camera and the monitor via spike 0b (the pack icon stays a placeholder for now);
      7. stay on Script API 2.1.0 (game 1.21.100+), ticking areas via a script command.
-- 2026-12-12: the block looks (docs/stage0/05-blocks.jpg) and the recipes (DESIGN.md «Рецепты»: V-Cam ` I /IGI/ R `,
-  V-Monitor `III/IGI/ R `, V-Tablet `CGC/CRC/CCC`; I iron ingot, G glass pane, R redstone, C copper ingot) approved
+- 2026-12-12: the block looks (docs/stage0/05-blocks.jpg) and the recipes (DESIGN.md «Рецепты»; `.` = empty: V-Cam
+  `.I.`/`IGI`/`.R.`, V-Monitor `III`/`IGI`/`.R.`, V-Tablet `CGC`/`CRC`/`CCC`; I iron ingot, G glass pane, R redstone, C copper ingot) approved
   («Да, утверждаю»). Joystick left/right camera switching is added on top of sneak = next.
 - 2026-12-12: the design critique's questions answered «Да, все три» (DESIGN.md decisions 9–11): Q1 = B — the tablet
   lets doors, containers, switches… act as usual, sneak + tap opens the list; Q2 = B — a far view (one holding a
   ticking area) closes after 10 minutes in a row, warned 30 s before, reopen at once, near views unlimited; Q3 = B —
   an operator's tablet = own cameras + an «All cameras» button, the bottom line names the owner of others' cameras.
+- 2026-12-12: «Да, в бету» — create the public GitHub repo and publish the pre-release `v0.1.0-beta`; `main` is merged
+  only after the beta passes (until then the repo's default branch is `feat/v0.1`).
+- 2026-12-12, before the beta was published (DESIGN.md decisions 12–14): 12 — a diamond in the monitor's and the
+  tablet's recipes (V-Monitor `IDI`/`IGI`/`.R.`, V-Tablet `CGC`/`CRC`/`CDC`, D diamond; «Да, так»); 13 — a book with
+  detailed instructions for everyone and settings + tools for operators goes into THIS beta («Делай все сейчас. С
+  настройками согласен»: far-view limit 5/**10 min**/20/30/none, far cameras at once 1/2/**4**, far cameras
+  **on**/off, exit on damage **on**/off, who watches through a monitor **everyone**/owner and operators, cameras per
+  player **unlimited**/5/10/20; defaults = the current behaviour); 14 — cameras can get their own names instead of
+  «Camera N». The book's design and the naming mechanism go to the owner for approval before they are built.
+- 2026-12-12: the book design (DESIGN.md «Книга, настройки, названия камер», after `addon-design-critique`) — K1–K5
+  «Да, всё так» (decision 15): every player gets the V-Book once at the first spawn, `/vcams:book` gives yourself one
+  if you have none (operators: to others too); rename in the book («My cameras» → the camera's card) and by tapping
+  your camera with the book; names ≤ 20 characters (the bottom line may shorten them, by a phone measurement);
+  `/vcams:cameras` replaces `/vcams:list`, plus `/vcams:book`, no `/vcams:settings`; settings 1–4 apply to everyone
+  including operators, 5 and 6 don't apply to operators.
 
 ## Owner and conventions (from Prank Chest — keep them)
 - **Messages to the owner are in Russian** — every message, including short progress notes during long runs.
@@ -49,8 +64,10 @@ Owner decisions:
 
 ## Current version
 **v0.1.0** — in development on `feat/v0.1` (2026-12-12): blocks, items, recipes and the whole camera engine are
-implemented and reviewed (design critique + feature review, both folded in); nothing released. The pack icon is a
-placeholder (pixel-art camera). Owner questions Q1–Q3 answered 2026-12-12 (B / B: the 10-minute far-view limit / B).
+implemented and reviewed (design critique + feature review, both folded in); the pre-release review ran 2026-12-12
+(its fixes in progress); nothing released yet. The book with settings and camera names (decisions 13–14) are being
+designed and go into the same beta. The pack icon is a placeholder (pixel-art camera). Owner questions Q1–Q3
+answered 2026-12-12 (B / B: the 10-minute far-view limit / B).
 
 ## Tech stack
 - `@minecraft/server` **2.1.0** + `@minecraft/server-ui` **2.0.0** (stable), `min_engine_version` 1.21.100.
