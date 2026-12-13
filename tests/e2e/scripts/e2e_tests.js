@@ -1541,12 +1541,15 @@ test("book: one page at a time — a second tap while a page or a camera list is
         await sleep(3);
         check("two taps in a row: one page shown", forms.length - f0 === 1, forms.length - f0);
         await sleep(10);
+        // the fakes answer at once: keep the tablet's list open for 20 ticks, like a player reading it
+        answers = [() => new Promise((res) => system.runTimeout(() => res({ canceled: true, cancelationReason: "UserClosed" }), 20))];
         const f1 = forms.length;
         M.engine.openTablet(p);
         await sleep(2);
         M.book.openFromEvent(p);
         await sleep(3);
-        check("a tap with the book while the tablet's list is pending opens nothing more", forms.length - f1 === 1, forms.length - f1);
+        check("a tap with the book while the tablet's list is still open opens nothing more", forms.length - f1 === 1, forms.length - f1);
+        await sleep(25);
         await sleep(10);
         const r = await drive(async () => M.book.openMine(op), []);
         check("an operator's «My cameras» has no «All cameras» button (the book's main page has it)", r.shown[0] && !r.shown[0].buttons.some((b) => hasKey(b.text, "vcams.list.all_title")), r.shown[0]?.buttons);
