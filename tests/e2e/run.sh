@@ -92,6 +92,13 @@ wait_for "$S" "VCams\] v[0-9.]+ loaded" 600
 # missed these, which hid real block errors on 1.26.13.1). Content errors carry a [Category]; BDS's own ERROR banners
 # (e.g. "TRANSPORT TYPE ERROR" after a --bots run left transport=raknet) don't, so they are not add-on errors.
 LOAD_ERRORS=$(since "$S" | grep -E "\[(ERROR)\]| ERROR\] \[|\]\[error\]|-error|Error" | grep -v "VCAMS_E2E" || true)
+# A known BDS 1.26.13.x quirk: «[Blocks] block_definitions | … | blocks/<file>.json | Unexpected version for the loaded
+# data» for EVERY custom block — a minimal block with only a display name too, in a fresh world (bisected 2026-12-13:
+# format 1.21.80…1.21.100, with/without traits, permutations, components); not on 1.21.100.7, 1.26.66.1 or 1.26.70.3,
+# and the blocks work there (full E2E). Only that exact line, only on 1.26.13.x, is ignored.
+if [[ "$BDS_VERSION" == 1.26.13.* ]]; then
+  LOAD_ERRORS=$(printf '%s\n' "$LOAD_ERRORS" | grep -v -E '\[Blocks\] block_definitions \| .* \| blocks/[a-z0-9_]+\.json \| Unexpected version for the loaded data$' || true)
+fi
 
 run_event() { # <scriptevent id> <done-regex> <timeout>
   local s
