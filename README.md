@@ -19,6 +19,7 @@ mine, keep an eye on the base while you are far away — even hundreds of blocks
   with V-Cams before removing it (or, with cheats on, run `/tickingarea remove vcams_v1` … `vcams_v4` in each
   dimension that had a far camera — e.g. `/execute in nether run tickingarea remove vcams_v1`).
 - Stuck in a view (no jump button on your device)? Type **`/vcams:exit`** — it works for everyone, without cheats.
+  If the game answers *Cheats aren't enabled in this world*, the command has a typo (e.g. `/vcam:exit`).
 - **Achievements are switched off for good in any world that has this add-on** (true for every add-on that isn't
   from the Marketplace). Try it in a new world or a copy.
 
