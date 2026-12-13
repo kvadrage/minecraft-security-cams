@@ -67,7 +67,8 @@ placeholder (pixel-art camera). Owner questions Q1–Q3 answered 2026-12-12 (B /
 src/behavior_pack/
   manifest.json            ← v0.1.0; metadata (authors, license, url) — store pages read it
   scripts/main.js          ← isAdmin, status, command handlers, wiring; fail-closed init on worldLoad → engine.init()
-  scripts/cams.js          ← pure: keys/records of cameras and monitors, numbers, owner matching, lists, view poses
+  scripts/cams.js          ← pure: keys/records of cameras and monitors, numbers, owner matching, lists, view poses, the
+                             front cell, see-through blocks («faces a block»), interactive blocks (the tablet's tap rule)
   scripts/view.js          ← pure: the view sessions as ordered effects, the ticking-area pool, joystick hysteresis
   scripts/cams_engine.js   ← engine layer: registry, monitor/tablet/list forms, effects executor, input, safety exits,
                              polls (docs/v0.1-SPEC.md §4)

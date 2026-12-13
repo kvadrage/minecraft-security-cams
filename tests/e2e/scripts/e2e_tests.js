@@ -641,6 +641,18 @@ test("view: picking a camera locks the player and hides the HUD; jump, damage an
         check("V4b a camera broken by another player under its viewer: unregistered within 2 ticks (playerBreakBlock) and the view ends", w4 && !!broke &&
             !E().cams.has(k1) && !E().viewing.isViewing(v.id), { w4, broke: !!broke, reg: E().cams.has(k1), viewing: E().viewing.isViewing(v.id) });
         check("V4b …with «the camera is gone»", CHAT.ok && chatWith(c4, v.name, "vcams.exit.camera_gone").length === 1, chats.slice(c4));
+        // V4c: unregistering a camera ends its views by itself — checked in one synchronous step, so the 10-tick check
+        // (which would also end the view) can't be what passes it
+        const loc3 = { x: 22, y: Y, z: 4 }, k3 = camKey(OW, loc3.x, loc3.y, loc3.z);
+        dim.getBlock(loc3).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }));
+        E().register(dim.getBlock(loc3), v);
+        await drive(async () => M.engine.openTablet(v), [pressAt(0)]);
+        await sleep(3);
+        const w4c = E().viewing.session(v.id)?.cam === k3;
+        const c4c = chats.length;
+        E().unregister(k3);
+        check("V4c unregistering a watched camera ends the view at once, with «the camera is gone»", w4c && !E().viewing.isViewing(v.id) &&
+            CHAT.ok && chatWith(c4c, v.name, "vcams.exit.camera_gone").length === 1, { w4c, viewing: E().viewing.isViewing(v.id) });
     } finally {
         scriptedEnd();
         removeSims();
@@ -784,6 +796,7 @@ test("far camera: an area gates the view, two viewers share it, it goes with the
         pool.budget = 0; // and no free name either: the switch gets «no signal»
         E().viewing.session(b.id).list.push(fk1); // a second camera that needs another area
         M.engine.stepView(b, +1);
+        E().viewing.session(b.id).retried = true; // no re-add during the wait below: it would leave a per-name trace for F9
         const noSig = bars.slice(b8).some((x) => hasKey(x.message, "vcams.view.no_signal_cam"));
         M.engine.endView(a.id, "jump"); // a only had to share the area at the switch; its own bottom lines would mix in
         const nb = bars.length;

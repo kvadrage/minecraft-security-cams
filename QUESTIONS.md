@@ -7,8 +7,9 @@
 Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off**.
 
 **Already proven without a person** (don't re-check by hand):
-- unit tests: records, lists, view poses of all 12 placements, the view state machine and its effect order, the
-  ticking-area pool, joystick hysteresis, lang files, names, recipes (no vanilla collision), RP assets;
+- unit tests: records, lists, view poses of all 12 placements, the view state machine and its effect order (incl. the
+  far-view limit), the ticking-area pool, joystick hysteresis, see-through and interactive blocks, lang files, names,
+  text helpers, recipes (no vanilla collision), RP assets;
 - E2E with simulated players (BDS 1.26.13.1 / 1.26.66.1 / 1.26.70.3; smoke 1.21.100.7): blocks load, every placement
   state, placement on a wall/floor/ceiling, pistons can't move them, breaking drops the item, registry (owner,
   numbers, unregister on break / an explosion / `/setblock`), lists (own / operator / monitor), the view (locks, HUD,
