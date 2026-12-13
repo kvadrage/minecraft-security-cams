@@ -46,7 +46,7 @@ mine, keep an eye on the base while you are far away — even hundreds of blocks
   watches through a monitor **everyone** / its owner and operators; cameras per player **no limit** / 5 / 10 / 20.
   The first four apply to everyone, the last two not to operators.
 - Everyone: `/vcams:exit` (leave the view), `/vcams:book` (a V-Book for yourself). Operators: `/vcams:status`,
-  `/vcams:cameras` (every camera), `/vcams:release <player>` (end someone's view), `/vcams:book <player>`. All of
+  `/vcams:cameras` (every camera in your dimension), `/vcams:release <player>` (end someone's view), `/vcams:book <player>`. All of
   them work without cheats.
 - English and Russian.
 
