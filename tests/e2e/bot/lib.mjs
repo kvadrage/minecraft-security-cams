@@ -169,8 +169,9 @@ export class Bot {
                 raknetBackend: "jsp-raknet", skipPing: true, connectTimeout: ms,
             }));
             const t = setTimeout(() => reject(new Error(`${this.name}: no spawn within ${ms} ms`)), ms + 5000);
-            c.on("error", (e) => { this.error = String(e); });
+            c.on("error", (e) => { this.error = String(e?.stack ?? e); });
             c.on("kick", (k) => { this.kicked = k; });
+            c.on("close", (r) => { this.closed = { at: Date.now(), reason: String(r ?? "") }; });
             c.on("start_game", (p) => {
                 this.runtimeId = p.runtime_entity_id;
                 this.uniqueId = p.entity_id;

@@ -129,7 +129,7 @@ async function main() {
             logForm(T3, guest.name, mf);
             check("V6 tapping the monitor opens the list of the monitor owner's cameras (the title names the owner)", hasKey(mf?.title, "vcams.list.monitor_title") &&
                 JSON.stringify(mf?.title).includes(host.name) && mf?.buttons?.length === 1 && hasKey(mf.buttons[0].text, "vcams.cam.name"),
-                { title: mf?.title, buttons: mf?.buttons });
+                { title: mf?.title, buttons: mf?.buttons, guest: { error: guest.error, kicked: guest.kicked, closed: guest.closed }, host: { error: host.error, kicked: host.kicked, closed: host.closed } });
             if (mf) guest.answer(mf, "close");
         } else check("V6 the stick arrives", false, st);
         // ── V7: the tablet on a chest lets the chest open (rule B: blocks that do something act as usual) ──

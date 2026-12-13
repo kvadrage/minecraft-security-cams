@@ -311,6 +311,9 @@ players Members.
 - A Member's custom command with a `PlayerSelector` parameter: `@a`/`@s` are refused by the game itself
   (`commands.generic.permission.selector`) before the callback runs (1.26.13.1 and 1.26.66.1); a plain player NAME is
   refused the same way on 1.26.13.1 but reaches the callback on 1.26.66.1 → `/vcams:book <name>` checks rights itself.
+- Bot flake (2026-12-13, BDS 1.26.66.1): two `--bots` runs in a row lost BOTH bots' connections at once (within 23 ms,
+  no reason in the server log) while the guest waited for the V6 monitor list; the third run passed 33/33, as did
+  1.26.13.1. The bots now record their client `error`/`kick`/`close` in the V6 check's detail. Not an add-on issue.
 - Bot input flags (`*_raw` in `player_auth_input`) do NOT trigger `playerButtonInput` on BDS 1.26.66.1 (bedrock-protocol
   3.61.0) — test button input on the real client. bedrock-protocol's `update_client_input_locks` flag names are stale;
   the bits are `1 << InputPermissionCategory` (Movement 4, Sneak 32, Jump 64).
