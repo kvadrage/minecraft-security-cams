@@ -12,6 +12,7 @@ import * as gt from "@minecraft/server-gametest";
 import { __internals as M } from "./main.js";
 import { useFormClasses } from "./forms.js";
 import { REGISTERED as COMMAND_DEFS } from "./commands.js";
+import { defaults as settingsDefaults } from "./settings.js";
 
 const out = (obj) => console.warn("VCAMS_E2E " + JSON.stringify(obj));
 const sleep = (t) => new Promise((r) => system.runTimeout(r, Math.max(1, t)));
@@ -199,7 +200,7 @@ function captureBarsAndAreas(on) {
         if (on && !WRAP.bar) {
             const ob = ScreenDisplay.prototype.setActionBar, oc = Dimension.prototype.runCommand;
             ScreenDisplay.prototype.setActionBar = function (m, ...rest) {
-                try { if (["vcams.view.bar", "vcams.view.connecting", "vcams.view.time_warning", "vcams.view.no_signal_cam", "vcams_test.probe"].some((k) => hasKey(m, k))) bars.push({ message: m, tick: system.currentTick }); } catch { /* */ }
+                try { if (["vcams.view.bar", "vcams.view.connecting", "vcams.view.time_warning", "vcams.view.no_signal_cam", "vcams.view.hurt", "vcams_test.probe"].some((k) => hasKey(m, k))) bars.push({ message: m, tick: system.currentTick }); } catch { /* */ }
                 return ob.call(this, m, ...rest);
             };
             Dimension.prototype.runCommand = function (c, ...rest) {
@@ -267,10 +268,13 @@ test("startup", async () => {
 }, { nocheats: true });
 
 test("commands: registered for operators, no cheats needed", async () => {
-    check("every /vcams: command works without cheats; all but /vcams:exit need GameDirectors, /vcams:exit is for anyone", COMMAND_DEFS.length > 0 &&
+    const ANY = ["vcams:exit", "vcams:book"];
+    check("every /vcams: command works without cheats; /vcams:exit and /vcams:book are for anyone, the rest need GameDirectors", COMMAND_DEFS.length > 0 &&
         COMMAND_DEFS.every((d) => d.cheatsRequired === false && d.name.startsWith("vcams:") &&
-            d.permissionLevel === (d.name === "vcams:exit" ? CommandPermissionLevel.Any : CommandPermissionLevel.GameDirectors)),
+            d.permissionLevel === (ANY.includes(d.name) ? CommandPermissionLevel.Any : CommandPermissionLevel.GameDirectors)),
         COMMAND_DEFS.map((d) => [d.name, d.permissionLevel, d.cheatsRequired]));
+    check("/vcams:cameras replaced /vcams:list (the alias «list» is the vanilla /list)", COMMAND_DEFS.some((d) => d.name === "vcams:cameras") &&
+        !COMMAND_DEFS.some((d) => d.name === "vcams:list"), COMMAND_DEFS.map((d) => d.name));
     const r = cmd("vcams:status");
     check("the server console can run /vcams:status", (r?.successCount ?? 0) > 0, r?.successCount);
 }, { nocheats: true });
@@ -1026,6 +1030,484 @@ test("marker: a player still carrying the view marker gets exactly that restored
     }
 });
 
+// ── the V-Book, settings and camera names (owner decisions 13–15, docs/DESIGN.md «Книга, настройки, названия камер») ──
+const BOOK = "vcams:book";
+const DEFAULTS = settingsDefaults();
+const OPS = { name: "e2e" }; // applySettings(…, by): a change by «someone» (logged, stored)
+const setSettings = (o) => M.engine.applySettings({ ...DEFAULTS, ...o }, OPS);
+const books = (p) => {
+    let n = 0;
+    try {
+        const inv = p.getComponent("minecraft:inventory").container;
+        for (let i = 0; i < inv.size; i++) { const it = inv.getItem(i); if (it?.typeId === BOOK) n += it.amount; }
+    } catch { /* */ }
+    return n;
+};
+const bookStack = (p) => {
+    try {
+        const inv = p.getComponent("minecraft:inventory").container;
+        for (let i = 0; i < inv.size; i++) { const it = inv.getItem(i); if (it?.typeId === BOOK) return it; }
+    } catch { /* */ }
+    return undefined;
+};
+/** A registered floor camera of player p at (x, Y, z), set straight into the world (no placement). */
+function camFor(p, x, z, dir = "north") {
+    const loc = { x, y: Y, z };
+    dim.getBlock(loc).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": dir }));
+    E().unregister(camKey(OW, x, Y, z));
+    E().register(dim.getBlock(loc), p);
+    return camKey(OW, x, Y, z);
+}
+function monFor(p, x, z) {
+    const loc = { x, y: Y, z };
+    dim.getBlock(loc).setPermutation(BlockPermutation.resolve(MONITOR, { "minecraft:cardinal_direction": "north" }));
+    E().unregister(monKey(OW, x, Y, z));
+    E().register(dim.getBlock(loc), p);
+    return monKey(OW, x, Y, z);
+}
+/** Unregister and clear our blocks in x0..x1, z0..z1 (the row y = Y). */
+function clearCams(x0, x1, z0, z1) {
+    for (const k of [...E().cams.keys(), ...E().mons.keys()]) {
+        const [, , x, y, z] = k.split("|").map((v, i) => (i >= 2 ? Number(v) : v));
+        if (y === Y && x >= x0 && x <= x1 && z >= z0 && z <= z1) E().unregister(k);
+    }
+    cmdQuiet(`fill ${x0} ${Y} ${z0} ${x1} ${Y} ${z1} air`);
+    cmdQuiet("kill @e[type=item]");
+}
+const pressText = (str) => (rec) => {
+    const i = (rec.buttons ?? []).findIndex((b) => json(b.text).includes(str));
+    return i < 0 ? undefined : { canceled: false, selection: i };
+};
+
+test("book: the V-Book item; /vcams:book for yourself once, for others only by operators; keepOnDeath; a full inventory", async () => {
+    scriptedStart();
+    try {
+        check("the V-Book item type exists (stable item JSON, no experiment)", !!ItemTypes.get(BOOK));
+        const m = spawnSim("vcams_bk_m", 66, 2), op = spawnSim("vcams_bk_op", 70, 2), x = spawnSim("vcams_bk_x", 74, 2);
+        await sleep(5);
+        makeOperator(op);
+        check("chat capture works (the chat checks below are real)", proveChat(m) && proveChat(op));
+        let c0 = chats.length;
+        runAs(m, "vcams:book");
+        await sleep(3);
+        check("a Member's /vcams:book gives one V-Book, with «here it is»", books(m) === 1 && chatWith(c0, m.name, "vcams.book.got").length === 1, { n: books(m), chat: chats.slice(c0) });
+        check("the given V-Book is kept on death", bookStack(m)?.keepOnDeath === true, bookStack(m)?.keepOnDeath);
+        c0 = chats.length;
+        runAs(m, "vcams:book");
+        runAs(m, "vcams:book @s");
+        await sleep(3);
+        check("…typed again (also as @s): still one, «you already have a V-Book» twice", books(m) === 1 && chatWith(c0, m.name, "vcams.book.have").length === 2, chats.slice(c0));
+        c0 = chats.length;
+        const n = runAs(m, "vcams:book @a");
+        await sleep(3);
+        check("a Member's /vcams:book @a (others) is refused with «only operators»; nobody gets a book", n <= 0 && books(x) === 0 && books(op) === 0 &&
+            chatWith(c0, m.name, "vcams.book.no_rights_other").length === 1, { n, x: books(x), op: books(op), chat: chats.slice(c0) });
+        c0 = chats.length;
+        runAs(op, `vcams:book "${x.name}"`);
+        await sleep(3);
+        check("an operator gives a V-Book to another player: «given to …» for the operator, «here it is» for the player",
+            books(x) === 1 && chatWith(c0, op.name, "vcams.book.given_to").length === 1 && chatWith(c0, x.name, "vcams.book.got").length === 1, chats.slice(c0));
+        c0 = chats.length;
+        runAs(op, `vcams:book "${m.name}"`);
+        await sleep(3);
+        check("…to a player who has one: «already has a V-Book», nothing given", books(m) === 1 && chatWith(c0, op.name, "vcams.book.have_other").length === 1, chats.slice(c0));
+        check("the server console needs a target: /vcams:book alone fails", (cmd("vcams:book")?.successCount ?? 0) === 0);
+        const full = spawnSim("vcams_bk_full", 78, 2);
+        await sleep(5);
+        const inv = full.getComponent("minecraft:inventory").container;
+        for (let i = 0; i < inv.size; i++) inv.setItem(i, new ItemStack("minecraft:dirt", 64));
+        c0 = chats.length;
+        runAs(full, "vcams:book");
+        await sleep(3);
+        check("a full inventory: no book, «free a slot and type /vcams:book again»", books(full) === 0 && chatWith(c0, full.name, "vcams.book.full_cmd").length === 1, chats.slice(c0));
+    } finally {
+        scriptedEnd();
+        removeSims();
+    }
+});
+
+test("book: the automatic V-Book at the first spawn — once, and with a full inventory as soon as a slot is free (K1)", async () => {
+    scriptedStart();
+    const B = M.book;
+    try {
+        B._.test.autoBook = true;
+        const n = spawnSim("vcams_bk_new", 82, 2);
+        await sleep(2);
+        check("chat capture works (the chat checks below are real)", proveChat(n));
+        const auto = await waitFor(() => books(n) === 1, 120, 5);
+        info("C4: a simulated player's spawn gives the book by itself (playerSpawn with initialSpawn)", !!auto);
+        if (!auto) B.autoGive(n); // sims may get no initialSpawn: the rest is checked through the same function
+        await sleep(2);
+        check("the new player has one V-Book, marked as given (player property)", books(n) === 1 && n.getDynamicProperty("vcams:book_given") === true,
+            { n: books(n), marker: n.getDynamicProperty("vcams:book_given") });
+        check("…with the welcome line", CHAT.ok && chats.some((c) => c.player === n.name && hasKey(c.message, "vcams.book.welcome")));
+        const s = bookStack(n);
+        if (s) n.getComponent("minecraft:inventory").container.clearAll();
+        B.autoGive(n);
+        await sleep(2);
+        check("once only: after the book is gone, the automatic one doesn't come again (the marker)", books(n) === 0, books(n));
+        B._.test.autoBook = false;
+        const f = spawnSim("vcams_bk_auto_full", 86, 2);
+        await sleep(5);
+        const inv = f.getComponent("minecraft:inventory").container;
+        for (let i = 0; i < inv.size; i++) inv.setItem(i, new ItemStack("minecraft:dirt", 64));
+        B._.test.autoBook = true;
+        const c0 = chats.length;
+        B.autoGive(f);
+        B.autoGive(f);
+        await sleep(2);
+        check("a full inventory: no book yet, one «will come when a slot is free» line, the player waits", books(f) === 0 &&
+            chatWith(c0, f.name, "vcams.book.full_auto").length === 1 && B._.pending.has(f.id) && f.getDynamicProperty("vcams:book_given") === undefined,
+            { n: books(f), pending: B._.pending.has(f.id), chat: chats.slice(c0) });
+        inv.setItem(5, undefined);
+        const got = await waitFor(() => books(f) === 1, 120, 5);
+        check("a slot freed: the V-Book arrives by itself (retried every 40 ticks), with the welcome line, marked", !!got &&
+            chatWith(c0, f.name, "vcams.book.welcome").length === 1 && f.getDynamicProperty("vcams:book_given") === true && !B._.pending.has(f.id));
+        const h = spawnSim("vcams_bk_has", 90, 2);
+        await sleep(5);
+        h.getComponent("minecraft:inventory").container.addItem(new ItemStack(BOOK, 1));
+        B.autoGive(h);
+        await sleep(2);
+        check("a player who already carries a V-Book gets no second one (and counts as given)", books(h) === 1 && h.getDynamicProperty("vcams:book_given") === true);
+    } finally {
+        B._.test.autoBook = false;
+        scriptedEnd();
+        removeSims();
+    }
+});
+
+test("book: the pages — a Member 4 buttons, an operator 7; every page renders; «How it works» follows the settings", async () => {
+    scriptedStart();
+    try {
+        const m = spawnSim("vcams_reader", 66, 6), op = spawnSim("vcams_reader_op", 70, 6);
+        await sleep(5);
+        makeOperator(op);
+        const NEXT = "vcams.book.btn.next", BACK = "vcams.book.btn.back";
+        let r = await drive(async () => M.book.openMain(m), [press("vcams.book.btn.how"), press(NEXT), press(NEXT), press(NEXT), press(BACK), press(BACK), press(BACK), press(BACK),
+            press("vcams.book.btn.recipes"), press(BACK), press("vcams.book.btn.trouble"), press(BACK)]);
+        const [main, h1, h2, h3, h4] = r.shown;
+        check("a Member's main page: title V-Book, 4 buttons (how, my cameras, recipes, troubleshooting)", hasKey(main?.title, "V-Book") && main.buttons.length === 4 &&
+            ["vcams.book.btn.how", "vcams.book.btn.mine", "vcams.book.btn.recipes", "vcams.book.btn.trouble"].every((k, i) => hasKey(main.buttons[i].text, k)), main?.buttons);
+        check("«How it works»: 4 pages with their titles, Next/Back walk them", [h1, h2, h3, h4].every((f, i) => hasKey(f?.title, ["vcams.how.title.cam", "vcams.how.title.tablet", "vcams.how.title.view", "vcams.how.title.far"][i])),
+            [h1, h2, h3, h4].map((f) => f?.title));
+        check("…the defaults: monitor for everyone, damage ends the view, far views for 10 min, 4 places", hasKey(h2?.body, "vcams.how.monitor.all") && hasKey(h3?.body, "vcams.how.view.damage_on") &&
+            hasKey(h4?.body, "vcams.how.far.limit") && json(h4?.body).includes('"10') && hasKey(h4?.body, "vcams.how.far.slots"));
+        const rec = r.shown.find((f) => hasKey(f.title, "vcams.book.btn.recipes")), tr_ = r.shown.find((f) => hasKey(f.title, "vcams.book.btn.trouble"));
+        check("the recipes page: all three items, the diamond, the letters and the game's own ingredient names", rec && ["V-Cam", "V-Monitor", "V-Tablet", "item.diamond.name", "item.copper_ingot.name",
+            "vcams.recipe.l.iron", "vcams.recipe.note"].every((k) => hasKey(rec.body, k)), rec?.body && json(rec.body).slice(0, 300));
+        check("the troubleshooting page: /vcams:exit, signal, places, a blocked view, unregistered cameras, the cheats message",
+            tr_ && ["vcams.trouble.stuck", "vcams.trouble.signal", "vcams.trouble.full", "vcams.trouble.blocked", "vcams.trouble.unregistered", "vcams.trouble.cheats"].every((k) => hasKey(tr_.body, k)));
+        check("every scripted answer reached its form; the real builders accept every page", r.left === 0 && r.errors.length === 0, { left: r.left, errors: r.errors });
+        r = await drive(async () => M.book.openMain(op), []);
+        check("an operator's main page: 7 buttons (+ settings, status and views, all cameras)", r.shown[0]?.buttons.length === 7 &&
+            ["vcams.book.btn.settings", "vcams.book.btn.status", "vcams.book.btn.all"].every((k, i) => hasKey(r.shown[0].buttons[4 + i].text, k)), r.shown[0]?.buttons);
+        setSettings({ farCams: "off", damageExit: "off", monitor: "owner", perPlayer: "10" });
+        r = await drive(async () => M.book.openMain(m), [press("vcams.book.btn.how"), press(NEXT), press(NEXT), press(NEXT)]);
+        const [, g1, g2, g3, g4] = r.shown;
+        check("after the settings change the pages say so: a 10-camera limit, owner-only monitors, damage doesn't end it, far cameras off",
+            hasKey(g1?.body, "vcams.how.cam.limit") && hasKey(g2?.body, "vcams.how.monitor.owner") && hasKey(g3?.body, "vcams.how.view.damage_off") &&
+            hasKey(g4?.body, "vcams.how.far.off") && !hasKey(g4?.body, "vcams.how.far.limit"), [g1, g2, g3, g4].map((f) => f?.body && json(f.body).slice(0, 120)));
+    } finally {
+        M.engine.applySettings(DEFAULTS, OPS);
+        scriptedEnd();
+        removeSims();
+    }
+});
+
+test("names: «My cameras» → the card → rename; the name in lists, the card, chat and the bottom line; rules, rights and races", async () => {
+    scriptedStart();
+    try {
+        const a = spawnSim("vcams_namer", 66, 10), b = spawnSim("vcams_namer_b", 70, 10), op = spawnSim("vcams_namer_op", 74, 10);
+        await sleep(5);
+        makeOperator(op);
+        check("chat and bottom-line capture work", proveChat(a) && proveChat(b) && proveBars(a));
+        const k = camFor(a, 68, 12);
+        let r = await drive(async () => M.book.openMain(a), [press("vcams.book.btn.mine"), pressAt(0), press("vcams.card.btn.rename"), typeIn("Front door")]);
+        const [, list, card, modal, card2] = r.shown;
+        check("«My cameras» lists the camera; the card shows number, place and mount, with Rename and Back", list?.buttons.length === 2 && hasKey(list.buttons[1].text, "vcams.book.btn.back") &&
+            hasKey(card?.body, "vcams.card.number") && hasKey(card?.body, "vcams.card.pos") && hasKey(card?.body, "vcams.card.mount.floor") && !hasKey(card?.body, "vcams.card.owner") &&
+            hasKey(card?.buttons[0]?.text, "vcams.card.btn.rename"), { list: list?.buttons, card: card?.body });
+        check("the rename form: one text field, the limit in its label, «Camera N» as the placeholder", modal?.kind === "modal" && modal.fields.length === 1 &&
+            hasKey(modal.fields[0].label, "vcams.rename.label") && hasKey(modal.fields[0].placeholder, "vcams.cam.name"), modal?.fields);
+        const rec = E().cams.get(k);
+        check("«Front door» is stored with the camera (record nm, the world property)", rec?.nm === "Front door" && String(world.getDynamicProperty(k)).includes('"nm":"Front door"'),
+            { rec, prop: world.getDynamicProperty(k) });
+        check("…the chat says the new name, the card comes back titled with it", chatWith(0, a.name, "vcams.rename.done").some((c) => json(c.message).includes("Front door")) &&
+            json(card2?.title).includes("Front door"), card2?.title);
+        r = await drive(async () => M.engine.openTablet(a), []);
+        check("the tablet's list shows the name (as plain text, not a lang key)", json(r.shown[0]?.buttons[0]?.text) === JSON.stringify({ text: "Front door" }), r.shown[0]?.buttons);
+        const b0 = bars.length;
+        await drive(async () => M.engine.openTablet(a), [pressAt(0)]);
+        await sleep(45); // the steady line is rebuilt from its parameters every 40 ticks
+        check("the bottom line names it", bars.slice(b0).some((x) => json(x.message).includes("Front door")), bars.slice(b0).map((x) => json(x.message).slice(0, 100)));
+        M.engine.endView(a.id, "jump");
+        const shown = { o: rec.o, n: rec.n };
+        const R = (p, t) => M.engine.renameCamera(p, k, shown, t);
+        check("too long (21 characters) is refused, the name stays", R(a, "x".repeat(21)).error === "too_long" && E().cams.get(k)?.nm === "Front door");
+        const ch = R(a, "Cam∙1");
+        check("a character the font lacks or «∙» is refused with the cleaned text to edit", ch.error === "chars" && ch.name === "Cam1", ch);
+        check("colour codes and extra spaces are cleaned silently", R(a, "§cRed   door ").ok && E().cams.get(k)?.nm === "Red door", E().cams.get(k));
+        check("a name that looks like a lang key stays literal text", R(a, "vcams.exit.deop").ok && JSON.stringify(M.engine.displayName(E().cams.get(k))) === JSON.stringify({ text: "vcams.exit.deop" }));
+        r = await drive(async () => M.book.openCard(a, k), [press("vcams.card.btn.rename"), typeIn("y".repeat(25)), typeIn("Gate")]);
+        const errForm = r.shown[2];
+        check("through the book: the error comes back in the field's label with the text to shorten, then «Gate» is saved", errForm?.kind === "modal" &&
+            hasKey(errForm.fields[0].label, "vcams.rename.error.too_long") && errForm.fields[0].def === "y".repeat(25) && E().cams.get(k)?.nm === "Gate",
+            { label: errForm?.fields?.[0]?.label, def: errForm?.fields?.[0]?.def, nm: E().cams.get(k)?.nm });
+        const c0 = chats.length;
+        r = await drive(async () => M.book.openCard(a, k), [press("vcams.card.btn.rename"), typeIn("")]);
+        check("an empty name brings «Camera N» back (nm removed), with a chat line", E().cams.get(k)?.nm === undefined && chatWith(c0, a.name, "vcams.rename.reset").length === 1, E().cams.get(k));
+        check("another Member can't rename it", R(b, "Hacked").error === "rights" && E().cams.get(k)?.nm === undefined);
+        const f0 = forms.length, c1 = chats.length;
+        await M.book.openCard(b, k);
+        await sleep(2);
+        check("…and gets no card for it («only operators»)", forms.length === f0 && chatWith(c1, b.name, "vcams.cmd.no_access").length === 1);
+        const c2 = chats.length;
+        check("an operator can rename anyone's camera", R(op, "Op name").ok && E().cams.get(k)?.nm === "Op name");
+        await sleep(2);
+        check("…and its owner is told who renamed it", chatWith(c2, a.name, "vcams.card.renamed_by_op").some((c) => json(c.message).includes(op.name)), chats.slice(c2));
+        E().unregister(k);
+        check("a camera broken while its card is open: «gone», not revived", R(a, "Late").error === "gone" && !E().cams.has(k) && world.getDynamicProperty(k) === undefined);
+        camFor(b, 68, 12);
+        check("a camera replaced by someone else's in the same cell: «gone», the new owner's camera untouched", R(a, "Late").error === "gone" && E().cams.get(k)?.o === String(b.id) && E().cams.get(k)?.nm === undefined);
+        check("the real server-ui builders accept the card and the rename form", formErrors.length === 0, formErrors);
+    } finally {
+        scriptedEnd();
+        removeSims();
+        clearCams(64, 95, 10, 14);
+    }
+});
+
+test("settings: an operator sets each option from the book (stored as changes only); Reset with a confirmation; a Member gets no settings page", async () => {
+    scriptedStart();
+    try {
+        const op = spawnSim("vcams_set_op", 66, 16), m = spawnSim("vcams_set_m", 70, 16);
+        await sleep(5);
+        makeOperator(op);
+        proveChat(op);
+        const stored = () => JSON.parse(String(world.getDynamicProperty("vcams:settings") ?? "{}"));
+        let r = await drive(async () => M.book.openSettings(op), []);
+        const page = r.shown[0];
+        check("the settings page: 6 options with their values, Reset, Back", page?.buttons.length === 8 &&
+            ["farLimit", "farSlots", "farCams", "damageExit", "monitor", "perPlayer"].every((id, i) => hasKey(page.buttons[i].text, `vcams.opt.${id}`) && hasKey(page.buttons[i].text, `vcams.opt.${id}.${DEFAULTS[id]}`)),
+            page?.buttons?.map((b) => json(b.text).slice(0, 80)));
+        const c0 = chats.length;
+        for (const [id, ch] of [["farLimit", "20m"], ["farSlots", "2"], ["farCams", "off"], ["damageExit", "off"], ["monitor", "owner"], ["perPlayer", "5"]]) {
+            r = await drive(async () => M.book.openSettings(op), [press(`vcams.opt.${id}`), press(`vcams.opt.${id}.${ch}`)]);
+            const sub = r.shown[1];
+            check(`${id} → ${ch}: the choice page ticks the current value, the pick applies`, sub && sub.buttons.find((b) => hasKey(b.text, `vcams.opt.${id}.${DEFAULTS[id]}`))?.icon === "textures/ui/check" &&
+                M.engine.settings()[id] === ch && hasKey(r.shown[2]?.buttons.find((b) => hasKey(b.text, `vcams.opt.${id}`))?.text, `vcams.opt.${id}.${ch}`), { sub: sub?.buttons, now: M.engine.settings()[id] });
+        }
+        check("each change: a chat line to the operator", chatWith(c0, op.name, "vcams.settings.set").length === 6, chats.slice(c0).length);
+        check("stored: one JSON world property, v1, only the six changes", JSON.stringify(stored()) === JSON.stringify({ v: 1, farLimit: "20m", farSlots: "2", farCams: "off", damageExit: "off", monitor: "owner", perPlayer: "5" }), stored());
+        r = await drive(async () => M.book.openSettings(op), [press("vcams.settings.btn.reset"), (rec) => (rec.kind === "message" ? { canceled: false, selection: 0 } : undefined)]);
+        check("Reset → Cancel keeps everything", M.engine.settings().perPlayer === "5");
+        r = await drive(async () => M.book.openSettings(op), [press("vcams.settings.btn.reset"), confirmYes]);
+        check("Reset → Reset: the defaults, stored as {v:1}", JSON.stringify(M.engine.settings()) === JSON.stringify(DEFAULTS) && JSON.stringify(stored()) === JSON.stringify({ v: 1 }), { now: M.engine.settings(), stored: stored() });
+        const f0 = forms.length;
+        await M.book.openSettings(m);
+        await M.book.openStatus(m);
+        await M.book.openAllCameras(m);
+        await sleep(2);
+        check("a Member opening the operators' pages directly gets nothing", forms.length === f0, forms.length - f0);
+        // a de-opped operator's open page: the pick is refused and changes nothing
+        r = await drive(async () => M.book.openSettings(op), [press("vcams.opt.perPlayer"), (rec) => { op.commandPermissionLevel = CommandPermissionLevel.Any; return press("vcams.opt.perPlayer.20")(rec); }]);
+        check("a pick after the operator lost the rights changes nothing", M.engine.settings().perPlayer === "off", M.engine.settings());
+    } finally {
+        M.engine.applySettings(DEFAULTS, OPS);
+        scriptedEnd();
+        removeSims();
+    }
+});
+
+test("setting 6: over the limit a Member's V-Cam isn't placed and the item stays; cameras above the limit keep working; operators have no limit", async () => {
+    scriptedStart();
+    try {
+        const m = spawnSim("vcams_lim_m", 66, 20), op = spawnSim("vcams_lim_op", 80, 20);
+        await sleep(5);
+        makeOperator(op);
+        proveChat(m);
+        setSettings({ perPlayer: "5" });
+        for (let i = 0; i < 5; i++) { camFor(m, 66 + i * 2, 22); camFor(op, 80 + i * 2, 22); }
+        check("five cameras each", M.engine.ownCount(m) === 5 && M.engine.ownCount(op) === 5);
+        const c0 = chats.length;
+        const placed = await placeOnFloor(m, CAM, 72, 26);
+        const slot = m.getComponent("minecraft:inventory").container.getItem(0);
+        check("the sixth V-Cam of a Member is not placed (the block's beforeOnPlayerPlace cancels), the 4 V-Cams stay in hand",
+            !placed && dim.getBlock({ x: 72, y: Y, z: 26 })?.typeId !== CAM && M.engine.ownCount(m) === 5 && slot?.typeId === CAM && slot?.amount === 4,
+            { placed, type: dim.getBlock({ x: 72, y: Y, z: 26 })?.typeId, n: M.engine.ownCount(m), slot: [slot?.typeId, slot?.amount] });
+        check("…with one «limit: 5 cameras, you have 5» line (held taps don't repeat it)", chatWith(c0, m.name, "vcams.cam.limit").length === 1, chats.slice(c0));
+        check("an operator places a sixth", await placeOnFloor(op, CAM, 84, 26) && M.engine.ownCount(op) === 6);
+        setSettings({ perPlayer: "5" });
+        const r = await drive(async () => M.engine.openTablet(m), [pressAt(4)]);
+        await sleep(3);
+        check("cameras placed before a lower limit keep working (the Member watches the fifth)", r.shown[0]?.buttons.length === 5 && E().viewing.isViewing(m.id));
+        M.engine.endView(m.id, "jump");
+        setSettings({});
+        check("the limit off again: the Member places the sixth", await placeOnFloor(m, CAM, 72, 26) && M.engine.ownCount(m) === 6);
+    } finally {
+        M.engine.applySettings(DEFAULTS, OPS);
+        scriptedEnd();
+        removeSims();
+        clearCams(64, 95, 20, 27);
+    }
+});
+
+test("setting 5: a monitor for its owner and operators only — guests refused, a guest's view ends, a stale list answer starts nothing", async () => {
+    scriptedStart();
+    try {
+        const own = spawnSim("vcams_mon_own", 66, 28), guest = spawnSim("vcams_mon_guest", 70, 28), op = spawnSim("vcams_mon_op", 74, 28);
+        await sleep(5);
+        makeOperator(op);
+        proveChat(guest);
+        proveChat(own);
+        camFor(own, 66, 30);
+        const mk = monFor(own, 70, 30);
+        await drive(async () => M.engine.openMonitor(guest, mk), [pressAt(0)]);
+        await sleep(3);
+        check("with «everyone» a guest watches through the monitor", E().viewing.isViewing(guest.id));
+        const c0 = chats.length;
+        setSettings({ monitor: "owner" });
+        check("switched to «owner and operators»: the guest's view ends at once, saying why", !E().viewing.isViewing(guest.id) && E().test.lastExit?.reason === "monitorOwner" &&
+            chatWith(c0, guest.name, "vcams.exit.monitor_owner").length === 1, { last: E().test.lastExit, chat: chats.slice(c0) });
+        const f0 = forms.length, c1 = chats.length;
+        await M.engine.openMonitor(guest, mk);
+        await sleep(2);
+        check("the guest's next tap: no list, «only … and operators»", forms.length === f0 && chatWith(c1, guest.name, "vcams.monitor.owner_only").length === 1);
+        let r = await drive(async () => M.engine.openMonitor(own, mk), []);
+        check("the owner still gets the list", r.shown.length === 1 && hasKey(r.shown[0].title, "vcams.list.monitor_title"));
+        r = await drive(async () => M.engine.openMonitor(op, mk), [pressAt(0)]);
+        await sleep(3);
+        check("an operator still watches through it", E().viewing.isViewing(op.id));
+        M.engine.endView(op.id, "jump");
+        setSettings({});
+        const c2 = chats.length;
+        r = await drive(async () => M.engine.openMonitor(guest, mk), [(rec) => { setSettings({ monitor: "owner" }); return { canceled: false, selection: 0 }; }]);
+        await sleep(3);
+        check("a list opened under «everyone», answered after the switch: nothing starts, «only … and operators»", !E().viewing.isViewing(guest.id) &&
+            chatWith(c2, guest.name, "vcams.monitor.owner_only").length === 1, chats.slice(c2));
+        const c3 = chats.length;
+        monFor(own, 74, 30);
+        check("a monitor placed under «owner and operators» says so", chatWith(c3, own.name, "vcams.monitor.placed_owner").length === 1, chats.slice(c3));
+    } finally {
+        M.engine.applySettings(DEFAULTS, OPS);
+        scriptedEnd();
+        removeSims();
+        clearCams(64, 95, 28, 31);
+    }
+});
+
+test("setting 4: «exit on damage» off — a hit doesn't end the view and the viewer is warned at the bottom; a lethal hit still ends it", async () => {
+    scriptedStart();
+    try {
+        const v = spawnSim("vcams_dmg", 86, 6);
+        await sleep(5);
+        check("chat and bottom-line capture work", proveChat(v) && proveBars(v));
+        camFor(v, 88, 8);
+        setSettings({ damageExit: "off" });
+        await drive(async () => M.engine.openTablet(v), [pressAt(0)]);
+        await sleep(3);
+        const b0 = bars.length;
+        v.applyDamage(2);
+        await sleep(5);
+        check("a hit: still watching, «You are being hit! Health …» at the bottom", E().viewing.isViewing(v.id) && bars.slice(b0).some((x) => hasKey(x.message, "vcams.view.hurt")),
+            { viewing: E().viewing.isViewing(v.id), bars: bars.slice(b0).map((x) => json(x.message).slice(0, 80)) });
+        v.applyDamage(100);
+        await waitFor(() => !E().viewing.isViewing(v.id), 40, 1);
+        check("a lethal hit ends the view all the same", !E().viewing.isViewing(v.id), E().test.lastExit);
+    } finally {
+        M.engine.applySettings(DEFAULTS, OPS);
+        scriptedEnd();
+        removeSims();
+        clearCams(84, 95, 6, 9);
+    }
+});
+
+test("settings 1-3 on far views: the limit follows a change, places are capped, far cameras switched off end the views", async () => {
+    const pool = E().viewing.pool;
+    const farLoc = { x: 400, y: Y, z: 26 }, far2 = { x: 480, y: Y, z: 26 };
+    cmdQuiet("tickingarea remove e2e_far1");
+    cmdQuiet("tickingarea remove e2e_far2");
+    scriptedStart();
+    try {
+        cmd("tickingarea add circle 400 -60 26 1 e2e_far1 true");
+        cmd("tickingarea add circle 480 -60 26 1 e2e_far2 true");
+        await waitFor(() => dim.getBlock(farLoc) && dim.getBlock(far2), 200, 10);
+        const a = spawnSim("vcams_setfar_a", 40, 26), b = spawnSim("vcams_setfar_b", 44, 26);
+        await sleep(5);
+        check("chat capture works", proveChat(a) && proveChat(b));
+        for (const [loc, p] of [[farLoc, a], [far2, b]]) {
+            dim.getBlock(loc).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }));
+            E().register(dim.getBlock(loc), p);
+        }
+        cmd("tickingarea remove e2e_far1");
+        cmd("tickingarea remove e2e_far2");
+        const fk1 = camKey(OW, farLoc.x, farLoc.y, farLoc.z), fk2 = camKey(OW, far2.x, far2.y, far2.z);
+        M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own");
+        const s = E().viewing.session(a.id);
+        check("a far view holds a place and runs a clock (10 min by default)", !!s?.area && s.closeAt === s.farSince + 12000, s);
+        setSettings({ farLimit: "5m" });
+        check("setting 1 → 5 min: the running view's close time moves to its start + 5 min", E().viewing.session(a.id)?.closeAt === s.farSince + 6000, E().viewing.session(a.id));
+        setSettings({ farLimit: "off" });
+        check("setting 1 → no limit: no close time", E().viewing.session(a.id)?.closeAt === null, E().viewing.session(a.id));
+        setSettings({ farLimit: "off", farSlots: "1" });
+        const c0 = chats.length;
+        M.engine.startView(b, [fk2], 0, { kind: "tablet" }, "own");
+        check("setting 2 → 1 place: a second far camera gets «too many far cameras», no view", !E().viewing.isViewing(b.id) && pool.inUse() === 1 &&
+            chatWith(c0, b.name, "vcams.exit.pool_full").length === 1, chats.slice(c0));
+        const c1 = chats.length;
+        setSettings({ farCams: "off" });
+        check("setting 3 → off: the running far view ends, saying why; its place is freed", !E().viewing.isViewing(a.id) && E().test.lastExit?.reason === "farOff" &&
+            chatWith(c1, a.name, "vcams.exit.far_off").length === 1 && pool.inUse() === 0, { last: E().test.lastExit, inUse: pool.inUse() });
+        const c2 = chats.length;
+        M.engine.startView(a, [fk1], 0, { kind: "tablet" }, "own");
+        check("…and a far camera picked now: no view, the same reason", !E().viewing.isViewing(a.id) && chatWith(c2, a.name, "vcams.exit.far_off").length === 1);
+        const k3 = camFor(a, 42, 28);
+        const r = await drive(async () => M.engine.openTablet(a), []);
+        check("the list says far cameras are off; a near camera still works", hasKey(r.shown[0]?.body, "vcams.list.far_off"));
+        M.engine.startView(a, [fk1, k3], 1, { kind: "tablet" }, "own");
+        check("…near camera watched", E().viewing.session(a.id)?.cam === k3);
+        M.engine.stepView(a, +1);
+        check("…a switch goes past the far camera (stays on the near one)", E().viewing.session(a.id)?.cam === k3, E().viewing.session(a.id));
+        M.engine.endView(a.id, "jump");
+    } finally {
+        M.engine.applySettings(DEFAULTS, OPS);
+        for (const p of sims) if (E().viewing.isViewing(p.id)) M.engine.endView(p.id, "jump");
+        scriptedEnd();
+        removeSims();
+        for (const k of [...E().cams.keys()]) if (k.endsWith("|26") && (k.includes("|400|") || k.includes("|480|"))) E().unregister(k);
+        clearCams(40, 46, 26, 29);
+    }
+});
+
+test("book, operators: «Status and views» lists who watches and closes a view after a confirmation; «All cameras» opens any card", async () => {
+    scriptedStart();
+    try {
+        const v = spawnSim("vcams_st_v", 86, 12), op = spawnSim("vcams_st_op", 90, 12);
+        await sleep(5);
+        makeOperator(op);
+        proveChat(v);
+        proveChat(op);
+        const k = camFor(v, 88, 14);
+        await drive(async () => M.engine.openTablet(v), [pressAt(0)]);
+        await sleep(3);
+        const c0 = chats.length;
+        let r = await drive(async () => M.book.openStatus(op), [pressText(v.name), confirmYes]);
+        check("the status page lists the viewer; the confirmation names them; Close ends the view", hasKey(r.shown[0]?.body, "vcams.statuspage.viewers") && r.shown[1]?.kind === "message" &&
+            json(r.shown[1].body).includes(v.name) && !E().viewing.isViewing(v.id) && E().test.lastExit?.reason === "command", { shown: r.shown.map((f) => f.kind), last: E().test.lastExit });
+        check("…the operator is told, the viewer hears «an operator closed your view»", chatWith(c0, op.name, "vcams.closeview.done").length === 1 && chatWith(c0, v.name, "vcams.exit.released").length === 1);
+        check("…and the page comes back with nobody watching", hasKey(r.shown[2]?.body, "vcams.statuspage.none"), r.shown[2]?.body);
+        r = await drive(async () => M.book.openAllCameras(op), [pressText("vcams_st_v")]);
+        check("«All cameras» → someone's camera → its card names the owner", r.shown[1] && hasKey(r.shown[1].body, "vcams.card.owner") && json(r.shown[1].body).includes(v.name),
+            r.shown.map((f) => json(f.title).slice(0, 60)));
+        check("the real builders accept every operator page", r.errors.length === 0 && formErrors.length === 0, formErrors);
+        void k;
+    } finally {
+        scriptedEnd();
+        removeSims();
+        clearCams(84, 95, 12, 15);
+    }
+});
+
 async function runAll(filter) {
     results.length = 0;
     NOCHEATS = !!filter?.startsWith("#nocheats");
@@ -1037,6 +1519,10 @@ async function runAll(filter) {
         out({ done: true, passed: 0, failed: 1 });
         return;
     }
+    // every run starts from the default settings (a reused world may keep a failed run's) and gives the suite's
+    // simulated players no automatic V-Book (the book test turns it on for its own players)
+    M.engine.applySettings(settingsDefaults(), { name: "e2e" });
+    M.book._.test.autoBook = false;
     let ran = 0;
     for (const t of TESTS) {
         if (filter ? !filter.split(",").some((f) => t.name.includes(f.trim())) : NOCHEATS && !t.nocheats) continue;
@@ -1128,7 +1614,23 @@ async function botHook(req) {
         }
         case "viewing": return { viewing: M.engine._.viewing.isViewing(p.id), session: M.engine._.viewing.session(p.id) ?? null };
         case "chest": dim.getBlock(req.loc).setPermutation(BlockPermutation.resolve("minecraft:chest", { "minecraft:cardinal_direction": "north" })); return { ok: true };
-        case "cleanup": for (const k of [...M.engine._.cams.keys(), ...M.engine._.mons.keys()]) if (k.includes("|-60|20")) M.engine._.unregister(k); cmd("fill 0 -60 20 20 -60 22 air"); return { ok: true };
+        case "stone": dim.getBlock(req.loc).setPermutation(BlockPermutation.resolve("minecraft:stone")); return { ok: true };
+        case "block": { // what stands at req.loc, and whether it is a registered camera (and its record)
+            const b = dim.getBlock(req.loc), k = camKey(dim.id, req.loc.x, req.loc.y, req.loc.z);
+            return { type: b?.typeId, reg: M.engine._.cams.has(k), rec: M.engine._.cams.get(k) ?? null };
+        }
+        case "settings": M.engine.applySettings({ ...settingsDefaults(), ...(req.values ?? {}) }, { name: "bots" }); return { settings: M.engine.settings() };
+        case "books": { // V-Books in p's inventory
+            const inv = p.getComponent("minecraft:inventory").container;
+            let n = 0;
+            for (let i = 0; i < inv.size; i++) { const it = inv.getItem(i); if (it?.typeId === "vcams:book") n += it.amount; }
+            return { n, marker: p.getDynamicProperty("vcams:book_given") ?? null };
+        }
+        case "cleanup":
+            for (const k of [...M.engine._.cams.keys(), ...M.engine._.mons.keys()]) if (/\|-60\|(19|20|21|22)$/.test(k)) M.engine._.unregister(k);
+            cmd("fill 0 -60 19 20 -60 22 air");
+            M.engine.applySettings(settingsDefaults(), { name: "bots" });
+            return { ok: true };
         default: return { error: `unknown op ${req.op}` };
     }
 }

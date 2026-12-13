@@ -18,8 +18,15 @@ async function main() {
         const T = "bot: rights, commands and a real form as real clients";
         setTest(T);
         await hook("setup");
+        const g0 = Date.now();
         await guest.connect();
         check("a joining player is a Member", guest.abilities?.perm === "member" && guest.abilities?.cmd === "normal", guest.abilities);
+        // K1: every player gets the V-Book once, ~2 s after the first spawn (a real client's playerSpawn initialSpawn)
+        let bk = -1;
+        for (let i = 0; i < 100 && bk < 0; i++) { bk = guest.findSlot("vcams:book"); if (bk < 0) await sleep(100); }
+        const gb = await hook("books", { name: guest.name });
+        check("a joining Member gets the V-Book by itself (first spawn), once, with the welcome line", bk >= 0 && gb.n === 1 && gb.marker === true &&
+            guest.chat.some((c) => hasKey(c.message, "vcams.book.welcome")), { slot: bk, gb, after: Date.now() - g0 });
         await host.connect();
         consoleCmd(`op ${host.name}`);
         for (let i = 0; i < 40 && host.abilities?.perm !== "operator"; i++) await sleep(100);
@@ -27,8 +34,9 @@ async function main() {
         let r = await host.cmd("/time set 1000");
         check("cheats are off (control: /time set is disabled)", !r.ok && r.ids.includes("commands.generic.disabled"), r);
         const mine = (guest.commands ?? []).filter((c) => c.name.startsWith("vcams:"));
-        check("the add-on's commands reach clients: operator-only, except /vcams:exit for anyone", mine.length > 0 &&
-            mine.every((c) => (c.name === "vcams:exit" ? c.permission_level !== "gamedirectors" : c.permission_level === "gamedirectors")),
+        check("the add-on's commands reach clients: operator-only, except /vcams:exit and /vcams:book for anyone", mine.length > 0 &&
+            mine.every((c) => (["vcams:exit", "vcams:book"].includes(c.name) ? c.permission_level !== "gamedirectors" : c.permission_level === "gamedirectors")) &&
+            mine.some((c) => c.name === "vcams:cameras") && !mine.some((c) => c.name === "vcams:list"),
             mine.map((c) => [c.name, c.permission_level]));
         r = await host.cmd("/vcams:status", 1500);
         const f = await host.nextForm();
@@ -76,8 +84,8 @@ async function main() {
             check("V5 damage ends the view: the camera is cleared and the locks lifted",
                 after.some((x) => x.n === "camera_instruction" && x.params?.clear) && after.some((x) => x.n === "update_client_input_locks" && x.params?.locks?._value === 0),
                 after.map((x) => [x.n, x.params?.clear ?? x.params?.locks?._value]));
-            const r5 = await guest.cmd("/vcams:list");
-            check("V5 the engine refuses a Member's /vcams:list", !r5.ok && r5.ids.includes("commands.generic.error.permissions"), r5.ids);
+            const r5 = await guest.cmd("/vcams:cameras");
+            check("V5 the engine refuses a Member's /vcams:cameras", !r5.ok && r5.ids.includes("commands.generic.error.permissions"), r5.ids);
             // the way out that needs no button: a Member types /vcams:exit (cheats off) while watching
             await useItem(guest);
             const tf2 = await guest.nextForm();
@@ -132,6 +140,94 @@ async function main() {
             check("V7 the chest opens (container_open) and no camera list appears", guest.containers.length > n0 && noList,
                 { opened: guest.containers.length - n0, noList });
         } else check("V7 the tablet is still in the hotbar", false, tab);
+        // ── V8: the V-Book as a real client (decisions 13–15): commands, «Read» in the air, taps on blocks (spike C2) ──
+        const T5 = "bot V8: a Member's V-Book — /vcams:book, «Read», a tap on stone, on a chest, on the own camera (card → rename)";
+        setTest(T5);
+        let k0 = guest.chat.length;
+        await guest.cmd("/vcams:book", 1500);
+        await sleep(800);
+        check("V8 a Member types /vcams:book with one in the inventory: «you already have a V-Book»", guest.chatWith(k0, "vcams.book.have").length === 1,
+            guest.chat.slice(k0).map((c) => c.message));
+        k0 = guest.chat.length;
+        const rb = await guest.cmd("/vcams:book @a", 1500);
+        await sleep(800);
+        check("V8 a Member's /vcams:book @a: refused, «only operators can give it to others»", guest.chatWith(k0, "vcams.book.no_rights_other").length === 1,
+            { rb, chat: guest.chat.slice(k0).map((c) => c.message) });
+        const bs = guest.findSlot("vcams:book");
+        if (bs >= 0) {
+            await hook("tp", { name: guest.name, loc: { x: 16.5, y: -60, z: 17.5 }, rot: { x: 40, y: 0 } });
+            await sleep(1500);
+            await selectSlot(guest, bs);
+            await useItem(guest);
+            let bf = await guest.nextForm();
+            logForm(T5, guest.name, bf);
+            check("V8 «Read» in the air opens the book's main page (4 buttons for a Member)", hasKey(bf?.title, "V-Book") && bf?.buttons?.length === 4, { title: bf?.title, n: bf?.buttons?.length });
+            if (bf) guest.answer(bf, "close");
+            await sleep(600);
+            await hook("stone", { loc: { x: 16, y: -61, z: 19 } });
+            await sleep(300);
+            await useItemOn(guest, { x: 16, y: -61, z: 19 }, 1);
+            bf = await guest.nextForm();
+            check("V8 C2: the book tapped on stone opens the book (playerInteractWithBlock, no itemUse needed)", hasKey(bf?.title, "V-Book"), bf?.title);
+            if (bf) guest.answer(bf, "close");
+            await sleep(600);
+            await hook("tp", { name: guest.name, loc: { x: 12.5, y: -60, z: 17.5 }, rot: { x: 30, y: 0 } });
+            await sleep(1500);
+            const n0 = guest.containers.length;
+            await useItemOn(guest, { x: 12, y: -60, z: 20 }, 2);
+            const noBook = await guest.noForm(2000);
+            check("V8 C2: the book on a chest lets the chest open, no book", guest.containers.length > n0 && noBook, { opened: guest.containers.length - n0, noBook });
+            await hook("cam", { name: guest.name, loc: { x: 16, y: -60, z: 20 } });
+            await hook("tp", { name: guest.name, loc: { x: 16.5, y: -60, z: 17.5 }, rot: { x: 30, y: 0 } });
+            await sleep(1500);
+            await useItemOn(guest, { x: 16, y: -60, z: 20 }, 1, { rid: blockHash("vcams:v_cam", { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }) });
+            const card = await guest.nextForm();
+            logForm(T5, guest.name, card);
+            check("V8 C2: the book tapped on the Member's own V-Cam opens its card", hasKey(card?.body, "vcams.card.number") && card?.buttons?.length === 2, { title: card?.title, body: card?.body });
+            if (card && guest.press(card, "vcams.card.btn.rename") >= 0) {
+                const mf = await guest.nextForm();
+                logForm(T5, guest.name, mf);
+                check("V8 Rename: a real modal form with one text field", mf?.kind === "modal" && mf.fields?.length === 1, mf?.fields);
+                if (mf) guest.answer(mf, ["Back door"]);
+                await sleep(1200);
+                const b = await hook("block", { loc: { x: 16, y: -60, z: 20 } });
+                check("V8 …the name typed on a real client is stored", b.rec?.nm === "Back door", b.rec);
+                const again = await guest.nextForm(3000);
+                if (again) guest.answer(again, "close");
+            }
+            await hook("tp", { name: guest.name, loc: { x: 8.5, y: -60, z: 17.5 }, rot: { x: 30, y: 0 } });
+            await sleep(1500);
+            await useItemOn(guest, { x: 8, y: -60, z: 20 }, 1, { rid: blockHash("vcams:v_cam", { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }) });
+            bf = await guest.nextForm();
+            check("V8 C2: on someone else's V-Cam a Member gets the book, not the card", hasKey(bf?.title, "V-Book"), bf?.title);
+            if (bf) guest.answer(bf, "close");
+        } else check("V8 the V-Book is in the Member's hotbar", false, bs);
+        // ── V9: setting 6 for a real client: the sixth V-Cam isn't placed ──
+        const T6 = "bot V9: «cameras per player» = 5 stops a Member's sixth V-Cam (the block's beforeOnPlayerPlace)";
+        setTest(T6);
+        await hook("settings", { values: { perPlayer: "5" } });
+        for (const x of [2, 4, 6]) await hook("cam", { name: guest.name, loc: { x, y: -60, z: 22 } });
+        await hook("give", { name: guest.name, item: "vcams:v_cam", count: 3 });
+        let cs = -1;
+        for (let i = 0; i < 50 && cs < 0; i++) { cs = guest.findSlot("vcams:v_cam"); if (cs < 0) await sleep(100); }
+        if (cs >= 0) {
+            await hook("stone", { loc: { x: 18, y: -61, z: 19 } });
+            await hook("tp", { name: guest.name, loc: { x: 18.5, y: -60, z: 17.5 }, rot: { x: 40, y: 0 } });
+            await sleep(1500);
+            await selectSlot(guest, cs);
+            const c0 = guest.inv[cs]?.count;
+            k0 = guest.chat.length;
+            await useItemOn(guest, { x: 18, y: -61, z: 19 }, 1);
+            await sleep(1500);
+            const b = await hook("block", { loc: { x: 18, y: -60, z: 19 } });
+            check("V9 the sixth V-Cam is not placed, the stack stays, «limit: 5 cameras»", b.type !== "vcams:v_cam" && guest.inv[cs]?.count === c0 &&
+                guest.chatWith(k0, "vcams.cam.limit").length === 1, { b, c0, c1: guest.inv[cs]?.count, chat: guest.chat.slice(k0).map((c) => c.message) });
+            await hook("settings", { values: {} });
+            await useItemOn(guest, { x: 18, y: -61, z: 19 }, 1);
+            await sleep(1500);
+            const b2 = await hook("block", { loc: { x: 18, y: -60, z: 19 } });
+            check("V9 with the limit off the same tap places it", b2.type === "vcams:v_cam" && b2.reg === true, b2);
+        } else check("V9 the V-Cam arrives", false, cs);
         await hook("cleanup");
     } catch (e) {
         check("no exception", false, `${e}\n${e?.stack ?? ""}`);
