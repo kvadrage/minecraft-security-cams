@@ -91,11 +91,19 @@ test("block geometry identifiers exist in the RP models (or are vanilla full blo
     for (const f of files(join(RP, "models"), /\.json$/)) {
         for (const g of readJson(f)["minecraft:geometry"] ?? []) if (g?.description?.identifier) ids.add(g.description.identifier);
     }
+    let n = 0;
     for (const f of files(join(BP, "blocks"), /\.json$/)) {
-        const geo = readJson(f)["minecraft:block"]?.components?.["minecraft:geometry"];
-        const id = typeof geo === "string" ? geo : geo?.identifier;
-        if (id !== undefined) assert.ok(ids.has(id), `${relative(BP, f)}: geometry "${id}" not found in src/resource_pack/models`);
+        const block = readJson(f)["minecraft:block"];
+        // the block's own components and every permutation's (the camera picks its model per mount there)
+        for (const comps of [block?.components, ...(block?.permutations ?? []).map((p) => p.components)]) {
+            const geo = comps?.["minecraft:geometry"];
+            const id = typeof geo === "string" ? geo : geo?.identifier;
+            if (id === undefined) continue;
+            n++;
+            assert.ok(ids.has(id), `${relative(BP, f)}: geometry "${id}" not found in src/resource_pack/models`);
+        }
     }
+    assert.ok(n >= 4, `only ${n} geometry references found (the camera's three mounts and the monitor at least)`);
 });
 
 test("pack icons: present in both packs and the same picture", () => {

@@ -1508,6 +1508,27 @@ test("book, operators: «Status and views» lists who watches and closes a view 
     }
 });
 
+test("view: a view opened within the jump grace keeps Jump locked as ours, and its end gives it back", async () => {
+    try {
+        const v = spawnSim("vcams_grace", 92, 2);
+        await sleep(5);
+        const k = camFor(v, 92, 4);
+        M.engine.startView(v, [k], 0, { kind: "tablet" }, "own");
+        M.engine.endView(v.id, "jump");
+        check("right after a jump exit Jump is still locked (the grace: no hop from the held button)", enabled(v, "Jump") === false);
+        M.engine.startView(v, [k], 0, { kind: "tablet" }, "own");
+        await sleep(12);
+        check("a view started within the grace: Jump stays locked after the grace would have run out", E().viewing.isViewing(v.id) && enabled(v, "Jump") === false,
+            { viewing: E().viewing.isViewing(v.id), jump: enabled(v, "Jump") });
+        check("…and the marker lists Jump as ours", JSON.parse(String(v.getDynamicProperty(E().MARKER) ?? "{}")).locked?.includes("Jump"), v.getDynamicProperty(E().MARKER));
+        M.engine.endView(v.id, "command");
+        check("its end gives Jump back", enabled(v, "Jump") === true);
+    } finally {
+        removeSims();
+        clearCams(90, 95, 3, 5);
+    }
+});
+
 async function runAll(filter) {
     results.length = 0;
     NOCHEATS = !!filter?.startsWith("#nocheats");

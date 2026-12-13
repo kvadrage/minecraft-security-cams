@@ -67,6 +67,7 @@ export function createEngine(ctx) {
     const suspect = new Map(); // key → tick first seen wrong (poll)
     const lastTap = new Map(); // playerId → tick of the last tap/use event SEEN (held taps repeat)
     const busy = new Set(); // playerId with a list form pending
+    const jumpGrace = new Map(); // playerId → runTimeout id: Jump given back JUMP_GRACE ticks after a jump exit
     let loaded = false;
 
     const dimOf = (id) => world.getDimension(id);
@@ -235,7 +236,14 @@ export function createEngine(ctx) {
                         });
                         break;
                     case "camera": player.camera.setCamera("minecraft:free", { location: e.pose.location, rotation: e.pose.rotation }); break;
-                    case "lock":
+                    case "lock": {
+                        // a jump exit gives Jump back a moment later: a view started meanwhile keeps it locked as ours
+                        const g = jumpGrace.get(id);
+                        if (g !== undefined) {
+                            system.clearRun(g);
+                            jumpGrace.delete(id);
+                            if (!st.locked.includes("Jump")) st.locked.push("Jump");
+                        }
                         for (const c of LOCKS) {
                             const cat_ = InputPermissionCategory[c];
                             if (player.inputPermissions.isPermissionCategoryEnabled(cat_)) {
@@ -244,6 +252,7 @@ export function createEngine(ctx) {
                             }
                         }
                         break;
+                    }
                     case "hud": {
                         const hidden = new Set(player.onScreenDisplay.getHiddenHudElements());
                         st.hud = ALL_HUD.filter((h) => h !== HudElement.TouchControls && !hidden.has(h));
@@ -277,8 +286,10 @@ export function createEngine(ctx) {
                         for (const c of st?.locked ?? []) {
                             const on = () => safe(() => player.inputPermissions.setPermissionCategory(InputPermissionCategory[c], true));
                             // leaving with a jump: give Jump back a moment later, or the held button makes the body hop
-                            if (c === "Jump" && reason === "jump") system.runTimeout(on, JUMP_GRACE);
-                            else on();
+                            if (c === "Jump" && reason === "jump") {
+                                const t = system.runTimeout(() => { jumpGrace.delete(id); on(); }, JUMP_GRACE);
+                                jumpGrace.set(id, t);
+                            } else on();
                         }
                         break;
                     case "hudReset":
@@ -565,6 +576,8 @@ export function createEngine(ctx) {
             busy.delete(ev.playerId);
             placedThisTick.delete(ev.playerId);
             limitToldAt.delete(ev.playerId);
+            const g = jumpGrace.get(ev.playerId);
+            if (g !== undefined) { system.clearRun(g); jumpGrace.delete(ev.playerId); }
         });
 
         // the view: confirmation of far cameras, the jump fallback, the joystick, the camera still there, the actionbar.
@@ -801,13 +814,9 @@ export function createEngine(ctx) {
     }
     const isViewing = (player) => viewing.isViewing(player.id);
     const counts = () => ({ cams: cams.size, mons: mons.size, viewers: viewing.sessions.size, areas: viewing.pool.inUse(), budget: Math.min(viewing.pool.budget, viewing.pool.limit) });
-    /** Who holds which area (for /vcams:status). */
-    const areaHolders = () => [...viewing.pool.areas.keys()].map((name) => ({
-        name, holders: viewing.pool.holdersOf(name).map((h) => live.get(h)?.player?.name ?? h),
-    }));
 
     return {
-        subscribe, init, release, exitSelf, isViewing, counts, areaHolders, openList, openTablet, openAll, openMonitor,
+        subscribe, init, release, exitSelf, isViewing, counts, openList, openTablet, openAll, openMonitor,
         startView, stepView, endView,
         applySettings, settings: () => ({ ...settings }), renameCamera, cameraCard, canSeeCard, viewers, closeView, camRules,
         displayName, camName, monitorUsable, ownCount: (player) => [...cams.values()].filter((r) => owns(player, r)).length,
