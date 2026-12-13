@@ -12,7 +12,8 @@
       "minecraft:display_name": {
         "value": "V-Tablet"
       },
-      "minecraft:max_stack_size": 1
+      "minecraft:max_stack_size": 1,
+      "minecraft:interact_button": "vcams.action.watch"
     }
   }
 }

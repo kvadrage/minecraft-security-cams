@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
     camKey, monKey, parseKey, encodeCam, decodeCam, encodeMon, decodeMon, nextNumber, owns, visibleCameras,
-    mountOf, viewPose, YAW, MOUNT, distance2d,
+    mountOf, viewPose, YAW, MOUNT, distance2d, statesOf,
 } from "../../src/behavior_pack/scripts/cams.js";
 
 const OW = "minecraft:overworld", NE = "minecraft:nether";
@@ -29,6 +29,13 @@ test("records: round trip with a version; anything malformed decodes to undefine
     }
     assert.equal(decodeMon('{"v":1,"o":"1"}'), undefined);
     assert.ok(encodeCam(c).length < 120, "a record stays small");
+    // the placement states ride along (a far camera's pose comes from the record); bad values are dropped
+    const placed = { o: "1", on: "S", n: 2, f: "up", d: "west" };
+    assert.deepEqual(decodeCam(encodeCam(placed)), placed);
+    assert.deepEqual(statesOf(decodeCam(encodeCam(placed))), { "minecraft:block_face": "up", "minecraft:cardinal_direction": "west" });
+    assert.deepEqual(decodeCam(encodeCam({ o: "1", on: "S", n: 2, f: "sideways", d: "up" })), { o: "1", on: "S", n: 2 });
+    assert.deepEqual(mountOf(statesOf({ f: "down", d: "east" })), { mount: "ceiling", dir: "east" });
+    assert.ok(encodeCam(placed).length < 120);
 });
 
 test("nextNumber: the smallest free positive integer", () => {

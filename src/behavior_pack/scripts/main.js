@@ -5,11 +5,15 @@ import { world, system, PlayerPermissionLevel, CommandPermissionLevel } from "@m
 import { registerCommands } from "./commands.js";
 import { actionForm, show } from "./forms.js";
 import { tr, lines, durationRaw, durationText, NS } from "./text.js";
+import { createEngine } from "./cams_engine.js";
 
 export const VERSION = "0.1.0";
 const LOG = "[VCams]";
 let ready = false;
 let loadedAt = 0;
+/** Operators are resolved lazily (isAdmin is defined below). */
+const engine = createEngine({ isAdmin: (p) => isAdmin(p), log: (m) => console.warn(`${LOG} ${m}`) });
+engine.subscribe(); // events may be subscribed in early execution; the engine ignores them until init()
 
 function init() {
     if (ready) return;
@@ -19,6 +23,7 @@ function init() {
     } catch {
         return;
     }
+    engine.init(); // the camera/monitor registry, leftover ticking areas, players' view markers
     ready = true;
     loadedAt = system.currentTick;
     // tests/e2e/run.sh and tools/client-emu/scene.sh wait for this line
@@ -43,12 +48,18 @@ function isAdmin(player) {
 }
 
 const uptime = () => Math.max(0, system.currentTick - loadedAt);
-const statusText = () => `V-Cams v${VERSION}, running ${durationText(uptime())}`;
+const countsText = () => {
+    const c = engine.counts();
+    return `cameras ${c.cams}, monitors ${c.mons}, viewers ${c.viewers}, ticking areas ${c.areas}/${c.budget}`;
+};
+const statusText = () => `V-Cams v${VERSION}, running ${durationText(uptime())}; ${countsText()}`;
 
 /** The status page — an example of a form: title + body + buttons only, text from the RP lang files. */
 function openStatus(player) {
     if (!isAdmin(player)) return; // rights re-checked right before showing/changing anything
-    const body = lines(tr(`${NS}.status.version`, VERSION), tr(`${NS}.status.uptime`, durationRaw(uptime())));
+    const c = engine.counts();
+    const body = lines(tr(`${NS}.status.version`, VERSION), tr(`${NS}.status.uptime`, durationRaw(uptime())),
+        tr(`${NS}.status.counts`, String(c.cams), String(c.mons), String(c.viewers), String(c.areas), String(c.budget)));
     show(actionForm(tr(`${NS}.status.title`), body, [{ text: tr(`${NS}.status.ok`) }]), player, (m) => console.warn(`${LOG} ${m}`));
 }
 
@@ -60,8 +71,13 @@ function errorMessage(player, key) {
 
 // Custom commands are registered before the world loads (read-only callbacks: writes via system.run).
 system.beforeEvents.startup.subscribe((ev) => {
-    registerCommands(ev.customCommandRegistry, { isAdmin, statusText, openStatus, errorMessage });
+    registerCommands(ev.customCommandRegistry, {
+        isAdmin, statusText, openStatus, errorMessage, countsText,
+        openAllCameras: (p) => { if (isAdmin(p)) engine.openList(p, "all", { kind: "command" }, tr(`${NS}.list.all_title`)); },
+        release: (p) => engine.release(p),
+        tell: (p, key, ...args) => { try { p.sendMessage(tr(key, ...args)); } catch { /* left */ } },
+    });
 });
 
 // Exposed for the E2E test build only (tests/e2e). Not used by the game.
-export const __internals = { isReady: () => ready, init, isAdmin, statusText, openStatus, VERSION };
+export const __internals = { isReady: () => ready, init, isAdmin, statusText, openStatus, VERSION, engine };

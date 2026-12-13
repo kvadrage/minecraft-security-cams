@@ -25,16 +25,29 @@ export function parseKey(key) {
     return { kind, dim, x: n[0], y: n[1], z: n[2] };
 }
 
-/** A camera record: {v, o (owner id), on (owner name), n (number ≥ 1)}. */
+const FACES = new Set(["north", "south", "east", "west", "up", "down"]);
+const CARDINALS = new Set(["north", "south", "east", "west"]);
+/**
+ * A camera record: {v, o (owner id), on (owner name), n (number ≥ 1), f (block_face), d (cardinal_direction)}.
+ * f and d are the placement states: a far camera's chunk isn't loaded, so its pose must come from the record.
+ */
 export function encodeCam(rec) {
-    return JSON.stringify({ v: RECORD_VERSION, o: String(rec.o), on: String(rec.on), n: int(rec.n) });
+    const out = { v: RECORD_VERSION, o: String(rec.o), on: String(rec.on), n: int(rec.n) };
+    if (FACES.has(rec.f)) out.f = rec.f;
+    if (CARDINALS.has(rec.d)) out.d = rec.d;
+    return JSON.stringify(out);
 }
 export function decodeCam(json) {
     let r;
     try { r = JSON.parse(json); } catch { return undefined; }
     if (!r || r.v !== 1 || typeof r.o !== "string" || typeof r.on !== "string" || !Number.isInteger(r.n) || r.n < 1) return undefined;
-    return { o: r.o, on: r.on, n: r.n };
+    const rec = { o: r.o, on: r.on, n: r.n };
+    if (FACES.has(r.f)) rec.f = r.f;
+    if (CARDINALS.has(r.d)) rec.d = r.d;
+    return rec;
 }
+/** The block states a record remembers (for viewPose / mountOf). */
+export const statesOf = (rec) => ({ "minecraft:block_face": rec.f, "minecraft:cardinal_direction": rec.d });
 /** A monitor record: {v, o, on}. */
 export function encodeMon(rec) {
     return JSON.stringify({ v: RECORD_VERSION, o: String(rec.o), on: String(rec.on) });

@@ -3,6 +3,7 @@
 // Extend with the add-on's own checks; the skill's assets/examples/tests/run_bots.mjs is a full V1–V10 run.
 // Bot protocol: bedrock-protocol 3.61.0 knows up to 1.26.60 — BDS 1.26.13.x and 1.26.66.x are verified, 1.26.70.x isn't.
 import { Bot, hook, consoleCmd, serverLog, check, out, setTest, results, sleep, hasKey } from "./lib.mjs";
+import { selectSlot, useItem, useItemOn, blockHash } from "./items.mjs";
 
 /** Log a received form in the renderer's format (tests/e2e/render_forms.mjs). */
 function logForm(test, player, f) {
@@ -36,6 +37,66 @@ async function main() {
         r = await guest.cmd("/vcams:status");
         check("the engine refuses a Member's /vcams:status", !r.ok && r.ids.includes("commands.generic.error.permissions"), r.ids);
         check("…and the Member gets no form", await guest.noForm(), guest.forms.length);
+
+        // ── V5: the tablet as a real client (cheats off, a Member) ──
+        const T2 = "bot V5: a Member's tablet — the real form, the view packets, damage ends the view";
+        setTest(T2);
+        const seen = [];
+        guest.packetHooks.push((n, params) => {
+            if (["camera_instruction", "update_client_input_locks", "set_hud"].includes(n)) seen.push({ n, params, at: Date.now() });
+        });
+        await hook("cam", { name: guest.name, loc: { x: 4, y: -60, z: 20 } });
+        await hook("give", { name: guest.name, item: "vcams:v_tablet" });
+        let slot = -1;
+        for (let i = 0; i < 40 && slot < 0; i++) { slot = guest.findSlot("vcams:v_tablet"); if (slot < 0) await sleep(100); }
+        check("V5 the tablet arrives in the Member's hotbar", slot >= 0, slot);
+        if (slot >= 0) {
+            await selectSlot(guest, slot);
+            await useItem(guest);
+            const tf = await guest.nextForm();
+            logForm(T2, guest.name, tf);
+            check("V5 using the tablet in the air opens the camera list (a real form)", hasKey(tf?.title, "V-Tablet") && tf?.buttons?.length === 1 &&
+                hasKey(tf.buttons[0].text, "vcams.cam.name"), { title: tf?.title, buttons: tf?.buttons });
+            const t0 = Date.now();
+            if (tf) guest.answer(tf, 0);
+            await sleep(1500);
+            const cam = seen.filter((x) => x.at >= t0 && x.n === "camera_instruction");
+            const locks = seen.filter((x) => x.at >= t0 && x.n === "update_client_input_locks").map((x) => x.params?.locks?._value);
+            check("V5 picking the camera sends the free camera to this client", cam.some((x) => x.params?.instruction_set?.position), cam.map((x) => x.params));
+            check("V5 …locks Movement + Jump + Sneak (bits 4 + 64 + 32)", locks.includes(100), locks);
+            check("V5 …and hides the HUD", seen.some((x) => x.at >= t0 && x.n === "set_hud"), seen.filter((x) => x.n === "set_hud").length);
+            const v = await hook("viewing", { name: guest.name });
+            check("V5 the add-on has the Member in the view", v.viewing === true, v);
+            const t1 = Date.now();
+            await hook("hurt", { name: guest.name });
+            await sleep(1500);
+            const after = seen.filter((x) => x.at >= t1);
+            check("V5 damage ends the view: the camera is cleared and the locks lifted",
+                after.some((x) => x.n === "camera_instruction" && x.params?.clear) && after.some((x) => x.n === "update_client_input_locks" && x.params?.locks?._value === 0),
+                after.map((x) => [x.n, x.params?.clear ?? x.params?.locks?._value]));
+            const r5 = await guest.cmd("/vcams:list");
+            check("V5 the engine refuses a Member's /vcams:list", !r5.ok && r5.ids.includes("commands.generic.error.permissions"), r5.ids);
+        }
+        // ── V6: a Member taps the host's monitor as a real client → the host's cameras ──
+        const T3 = "bot V6: a Member taps the host's monitor (a real client) and gets the host's cameras";
+        setTest(T3);
+        await hook("cam", { name: host.name, loc: { x: 8, y: -60, z: 20 } });
+        await hook("mon", { name: host.name, loc: { x: 6, y: -60, z: 20 } });
+        await hook("give", { name: guest.name, item: "minecraft:stick" });
+        let st = -1;
+        for (let i = 0; i < 40 && st < 0; i++) { st = guest.findSlot("minecraft:stick"); if (st < 0) await sleep(100); }
+        if (st >= 0) {
+            await hook("tp", { name: guest.name, loc: { x: 6.5, y: -60, z: 17.5 }, rot: { x: 30, y: 0 } }); // 2.5 blocks north of the monitor
+            await sleep(1500);
+            await selectSlot(guest, st);
+            await useItemOn(guest, { x: 6, y: -60, z: 20 }, 2, { rid: blockHash("vcams:v_monitor", { "minecraft:cardinal_direction": "north", "vcams:screen": false }) });
+            const mf = await guest.nextForm();
+            logForm(T3, guest.name, mf);
+            check("V6 tapping the monitor opens the list of the monitor owner's cameras", hasKey(mf?.title, "vcams.list.monitor_title") &&
+                mf?.buttons?.length === 1, { title: mf?.title, buttons: mf?.buttons });
+            if (mf) guest.answer(mf, "close");
+        } else check("V6 the stick arrives", false, st);
+        await hook("cleanup");
     } catch (e) {
         check("no exception", false, `${e}\n${e?.stack ?? ""}`);
     } finally {

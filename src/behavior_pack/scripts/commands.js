@@ -2,6 +2,8 @@
 // so using them never turns achievements off.
 //
 //   /vcams:status        players: the status page (a form); the server console: an English line
+//   /vcams:list          players: every camera (the operator's list form); the console: the counts
+//   /vcams:release <p>   end that player's view through a camera and give the controls back (support)
 //
 // Verified on Prank Chest (skill bedrock-addon-pipeline, references/pipeline.md §6):
 //  * registered in system.beforeEvents.startup; enum names need the namespace; parameters can't be
@@ -12,7 +14,7 @@
 //  * a String parameter can't take "30" (lexed as a number) or "1:30" (split at ":"): use Float + an enum;
 //  * CustomCommandResult.message is plain English for the console; players get translated chat/forms.
 
-import { system, CommandPermissionLevel, CustomCommandStatus, CustomCommandSource } from "@minecraft/server";
+import { system, CommandPermissionLevel, CustomCommandStatus, CustomCommandSource, CustomCommandParamType } from "@minecraft/server";
 
 /**
  * @typedef {{
@@ -20,6 +22,10 @@ import { system, CommandPermissionLevel, CustomCommandStatus, CustomCommandSourc
  *   statusText: () => string,
  *   openStatus: (player: any) => void,
  *   errorMessage: (player: any, key: string) => void,
+ *   openAllCameras: (player: any) => void,
+ *   countsText: () => string,
+ *   release: (player: any) => boolean,
+ *   tell: (player: any, key: string, ...args: string[]) => void,
  * }} CommandHandlers
  */
 
@@ -67,6 +73,36 @@ export function registerCommands(registry, h) {
                 return ok(undefined);
             }
             return ok(h.statusText());
+        },
+    );
+
+    register(
+        { ...base, name: `${NS}:list`, description: "V-Cams: every camera in the world" },
+        (origin) => {
+            const p = playerOf(origin);
+            if (p) {
+                system.run(() => h.openAllCameras(p));
+                return ok(undefined);
+            }
+            return ok(h.countsText());
+        },
+    );
+
+    register(
+        {
+            ...base, name: `${NS}:release`, description: "V-Cams: end a player's camera view and give the controls back",
+            mandatoryParameters: [{ name: "player", type: CustomCommandParamType.PlayerSelector }],
+        },
+        (origin, targets) => {
+            const list = Array.isArray(targets) ? targets : [];
+            const by = playerOf(origin);
+            system.run(() => {
+                for (const t of list) {
+                    const was = h.release(t);
+                    if (by) h.tell(by, was ? `${NS}.cmd.released` : `${NS}.cmd.not_viewing`, t.name);
+                }
+            });
+            return ok(`released ${list.length} player(s)`);
         },
     );
 }

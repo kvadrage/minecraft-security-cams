@@ -5,7 +5,8 @@
 // `#nocheats` alone runs the tests registered with { nocheats: true } (run.sh --nocheats, a cheats-off server).
 // The bot runner (tests/e2e/bot/run_bots.mjs) uses vcams_test:bot {"id":N,"op":…} → VCAMS_BOT {…}.
 // Patterns and their reasons: skill bedrock-addon-pipeline, references/pipeline.md §10–§12.
-import { world, system, GameMode, CommandPermissionLevel, Player, BlockTypes, ItemTypes, BlockPermutation, ItemStack, Direction } from "@minecraft/server";
+import { world, system, GameMode, CommandPermissionLevel, Player, BlockTypes, ItemTypes, BlockPermutation, ItemStack, Direction, HudElement, InputPermissionCategory } from "@minecraft/server";
+import { camKey, monKey } from "./cams.js";
 import { ActionFormData as RealActionFormData, ModalFormData as RealModalFormData, MessageFormData as RealMessageFormData } from "@minecraft/server-ui";
 import * as gt from "@minecraft/server-gametest";
 import { __internals as M } from "./main.js";
@@ -365,6 +366,266 @@ test("blocks: pistons don't move a camera or a monitor (minecraft:movable immova
     }
 });
 
+// ── V-Cams engine: registry, lists, the view (docs/v0.1-SPEC.md §8) ──────────────────────
+const E = () => M.engine._;
+const OW = "minecraft:overworld";
+const enabled = (p, c) => { try { return p.inputPermissions.isPermissionCategoryEnabled(InputPermissionCategory[c]); } catch (e) { return String(e); } };
+const hidden = (p, el) => { try { return p.onScreenDisplay.isForcedHidden(HudElement[el]); } catch (e) { return String(e); } };
+/** A simulated player 2 blocks north of floor spot (x, z), facing south, puts `item` on its top face. */
+async function placeOnFloor(sim, item, x, z) {
+    sim.teleport({ x: x + 0.5, y: Y, z: z - 1.5 }, { dimension: dim, rotation: { x: 0, y: 0 } });
+    await sleep(4); // let the teleport land before looking and using (a second placement in a row failed without it)
+    for (let attempt = 0; attempt < 3; attempt++) {
+        sim.setItem(new ItemStack(item, 4), 0, true);
+        sim.lookAtBlock({ x, y: FLOOR_Y, z });
+        await sleep(3);
+        sim.useItemInSlotOnBlock(0, { x, y: FLOOR_Y, z }, Direction.Up, { x: 0.5, y: 1, z: 0.5 });
+        await sleep(3);
+        try { sim.stopInteracting(); } catch { /* */ }
+        await sleep(4);
+        if (dim.getBlock({ x, y: Y, z })?.typeId === item) return true;
+        info("placement retry", { item, x, z, attempt, found: dim.getBlock({ x, y: Y, z })?.typeId });
+    }
+    return false;
+}
+function cleanEngineArea() {
+    cmd("fill 8 -60 0 38 -56 14 air");
+    cmd("kill @e[type=item]");
+}
+
+test("cams: placing registers a camera (owner, number, placement states); breaking and /setblock unregister it", async () => {
+    try {
+        const a = spawnSim("vcams_owner", 12, 2);
+        await sleep(5);
+        await placeOnFloor(a, CAM, 12, 4);
+        await placeOnFloor(a, CAM, 16, 4);
+        const k1 = camKey(OW, 12, Y, 4), k2 = camKey(OW, 16, Y, 4);
+        const r1 = E().cams.get(k1), r2 = E().cams.get(k2);
+        check("both cameras registered to the placer with numbers 1 and 2", r1?.o === String(a.id) && r1?.on === a.name && r1?.n === 1 && r2?.n === 2, { r1, r2 });
+        check("the record keeps the placement states (a far camera's pose)", r1?.f === "up" && r1?.d === "north", r1);
+        check("one world dynamic property per camera", typeof world.getDynamicProperty(k1) === "string", world.getDynamicProperty(k1));
+        a.setItem(new ItemStack("minecraft:iron_pickaxe", 1), 0, true);
+        a.teleport({ x: 12.5, y: Y, z: 2.5 }, { dimension: dim, rotation: { x: 0, y: 0 } });
+        a.lookAtBlock({ x: 12, y: Y, z: 4 });
+        await sleep(2);
+        a.breakBlock({ x: 12, y: Y, z: 4 }, Direction.Up);
+        await waitFor(() => dim.getBlock({ x: 12, y: Y, z: 4 })?.typeId === "minecraft:air", 60, 2);
+        await sleep(2);
+        check("breaking unregisters it and deletes its property", !E().cams.has(k1) && world.getDynamicProperty(k1) === undefined, { has: E().cams.has(k1) });
+        await placeOnFloor(a, CAM, 20, 4);
+        check("the next camera takes the smallest free number (1)", E().cams.get(camKey(OW, 20, Y, 4))?.n === 1, E().cams.get(camKey(OW, 20, Y, 4)));
+        cmd("setblock 16 -60 4 air");
+        await waitFor(() => !E().cams.has(k2), 140, 10);
+        check("a camera removed by /setblock is unregistered by the poll (seen gone twice)", !E().cams.has(k2));
+    } finally {
+        removeSims();
+        cleanEngineArea();
+        for (const k of [...E().cams.keys()]) if (k.includes("|-60|4")) E().unregister(k);
+    }
+});
+
+test("lists: the tablet shows your own cameras (operators: all); a monitor shows its owner's cameras to anyone", async () => {
+    scriptedStart();
+    try {
+        const a = spawnSim("vcams_alice", 10, 8), b = spawnSim("vcams_bob", 24, 8), c = spawnSim("vcams_carl", 32, 8);
+        await sleep(5);
+        makeOperator(b);
+        await placeOnFloor(a, CAM, 10, 10);
+        await placeOnFloor(b, CAM, 24, 10);
+        await placeOnFloor(a, MONITOR, 14, 10);
+        const monK = monKey(OW, 14, Y, 10);
+        check("the monitor is registered to its placer", E().mons.get(monK)?.on === a.name, E().mons.get(monK));
+        let r = await drive(async () => M.engine.openTablet(a), []);
+        const ta = r.shown[0];
+        check("Alice's tablet: her one camera, titled V-Tablet", ta && hasKey(ta.title, "V-Tablet") && ta.buttons.length === 1 && hasKey(ta.buttons[0].text, "vcams.cam.name"), ta);
+        r = await drive(async () => M.engine.openTablet(b), []);
+        const tb = r.shown[0];
+        const textHas = (m, str) => JSON.stringify(m ?? "").includes(str);
+        check("Bob (operator): every camera — his own plainly, Alice's marked with her name (other worlds' leftovers may add more)",
+            (tb?.buttons.length ?? 0) >= 2 && tb.buttons.some((x) => !hasKey(x.text, "vcams.cam.name_owner") && hasKey(x.text, "vcams.cam.name")) &&
+            tb.buttons.some((x) => hasKey(x.text, "vcams.cam.name_owner") && textHas(x.text, a.name)), tb?.buttons?.length);
+        r = await drive(async () => M.engine.openTablet(c), []);
+        const tc = r.shown[0];
+        check("Carl (no cameras): the empty hint and one Close button", tc && hasKey(tc.body, "vcams.list.empty_own") && tc.buttons.length === 1 && hasKey(tc.buttons[0].text, "vcams.list.close"), tc);
+        r = await drive(async () => M.engine.openMonitor(c, monK), []);
+        const tm = r.shown[0];
+        check("Carl at Alice's monitor: Alice's camera only, the title names her", tm && hasKey(tm.title, "vcams.list.monitor_title") && tm.buttons.length === 1, tm);
+        check("the real server-ui builders accept every list", r.errors.length === 0, r.errors);
+        // the engine paths a real client takes: a tap on the monitor, the tablet used in the air
+        const f0 = forms.length;
+        c.lookAtBlock({ x: 14, y: Y, z: 10 });
+        await sleep(2);
+        try { c.interactWithBlock({ x: 14, y: Y, z: 10 }, Direction.Up); } catch (e) { info("interactWithBlock", String(e)); }
+        await sleep(10);
+        info("a simulated tap on the monitor opened a form", forms.length > f0);
+        const f1 = forms.length;
+        c.setItem(new ItemStack(TABLET, 1), 0, true);
+        try { c.useItemInSlot(0); } catch (e) { info("useItemInSlot", String(e)); }
+        await sleep(10);
+        info("a simulated tablet use in the air opened a form", forms.length > f1);
+    } finally {
+        scriptedEnd();
+        removeSims();
+        cleanEngineArea();
+        for (const k of [...E().cams.keys(), ...E().mons.keys()]) if (k.includes("|-60|10")) E().unregister(k);
+    }
+});
+
+test("view: picking a camera locks the player and hides the HUD; jump, damage and a broken camera end it and restore everything", async () => {
+    scriptedStart();
+    try {
+        const v = spawnSim("vcams_viewer", 26, 2);
+        await sleep(5);
+        await placeOnFloor(v, CAM, 26, 4);
+        await placeOnFloor(v, CAM, 30, 4);
+        const k1 = camKey(OW, 26, Y, 4), k2 = camKey(OW, 30, Y, 4);
+        v.teleport({ x: 28.5, y: Y, z: 1.5 }, { dimension: dim });
+        await sleep(2);
+        const before = { Movement: enabled(v, "Movement"), Jump: enabled(v, "Jump"), Sneak: enabled(v, "Sneak"), Camera: enabled(v, "Camera") };
+        await drive(async () => M.engine.openTablet(v), [pressAt(0)]);
+        await sleep(3);
+        const s = E().viewing.session(v.id);
+        check("V2 picking camera 1 starts the view on it", s?.cam === k1, s);
+        check("V2 Movement, Jump and Sneak are locked; the camera rotation is not", enabled(v, "Movement") === false && enabled(v, "Jump") === false &&
+            enabled(v, "Sneak") === false && enabled(v, "Camera") === true, { before, now: { M: enabled(v, "Movement"), J: enabled(v, "Jump"), S: enabled(v, "Sneak"), C: enabled(v, "Camera") } });
+        check("V2 the HUD is hidden except the touch controls", hidden(v, "Hotbar") === true && hidden(v, "TouchControls") === false,
+            { hotbar: hidden(v, "Hotbar"), touch: hidden(v, "TouchControls") });
+        check("V2 the view marker records what was locked", JSON.parse(String(v.getDynamicProperty(E().MARKER) ?? "{}")).locked?.length === 3, v.getDynamicProperty(E().MARKER));
+        M.engine.stepView(v, +1);
+        check("V2 next camera (sneak / stick)", E().viewing.session(v.id)?.cam === k2, E().viewing.session(v.id));
+        M.engine.endView(v.id, "jump");
+        check("V2 jump ends the view: controls, HUD and marker restored", !E().viewing.isViewing(v.id) && enabled(v, "Movement") === true &&
+            enabled(v, "Sneak") === true && hidden(v, "Hotbar") === false && v.getDynamicProperty(E().MARKER) === undefined,
+            { m: enabled(v, "Movement"), hud: hidden(v, "Hotbar"), marker: v.getDynamicProperty(E().MARKER) });
+        await drive(async () => M.engine.openTablet(v), [pressAt(0)]);
+        await sleep(3);
+        const c0 = chats.length;
+        v.applyDamage(1);
+        await waitFor(() => !E().viewing.isViewing(v.id), 20, 1);
+        check("V3 damage ends the view and restores the controls", !E().viewing.isViewing(v.id) && enabled(v, "Movement") === true, E().viewing.session(v.id));
+        if (CHAT.ok) check("V3 …and says why", chatWith(c0, v.name, "vcams.exit.damage").length === 1, chats.slice(c0));
+        await drive(async () => M.engine.openTablet(v), [pressAt(1)]);
+        await sleep(3);
+        check("V4 viewing camera 2 again", E().viewing.session(v.id)?.cam === k2);
+        const c1 = chats.length;
+        cmd("setblock 30 -60 4 air");
+        await waitFor(() => !E().viewing.isViewing(v.id), 40, 2);
+        check("V4 the camera removed under the viewer ends the view («signal lost»)", !E().viewing.isViewing(v.id) && enabled(v, "Movement") === true);
+        if (CHAT.ok) check("V4 …and says the camera is gone", chatWith(c1, v.name, "vcams.exit.camera_gone").length === 1, chats.slice(c1));
+        check("V4 …and unregisters it", !E().cams.has(k2));
+    } finally {
+        scriptedEnd();
+        removeSims();
+        cleanEngineArea();
+        for (const k of [...E().cams.keys()]) if (k.includes("|-60|4")) E().unregister(k);
+    }
+});
+
+test("far camera: a ticking area while someone watches, shared by two viewers, removed after the last; budget exhaustion = no signal", async () => {
+    const pool = E().viewing.pool, budget0 = pool.budget;
+    const farLoc = { x: 400, y: Y, z: 4 }, far2 = { x: 480, y: Y, z: 4 };
+    try {
+        cmd("tickingarea add circle 400 -60 4 1 e2e_far1 true");
+        cmd("tickingarea add circle 480 -60 4 1 e2e_far2 true");
+        await waitFor(() => dim.getBlock(farLoc) && dim.getBlock(far2), 200, 10);
+        const a = spawnSim("vcams_far_a", 30, 12), b = spawnSim("vcams_far_b", 32, 12);
+        await sleep(5);
+        for (const [loc] of [[farLoc], [far2]]) {
+            dim.getBlock(loc).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }));
+            E().register(dim.getBlock(loc), a);
+        }
+        cmd("tickingarea remove e2e_far1");
+        cmd("tickingarea remove e2e_far2");
+        const fk1 = camKey(OW, farLoc.x, farLoc.y, farLoc.z), fk2 = camKey(OW, far2.x, far2.y, far2.z);
+        M.engine.startView(a, [fk1, fk2], 0, { kind: "tablet" });
+        check("F1 a far camera gets a ticking area (vcams_v1)", E().viewing.session(a.id)?.area === "vcams_v1" && pool.inUse() === 1, E().viewing.session(a.id));
+        M.engine.startView(b, [fk1], 0, { kind: "tablet" });
+        check("F1 a second viewer of the same camera shares it", E().viewing.session(b.id)?.area === "vcams_v1" && pool.inUse() === 1);
+        M.engine.endView(a.id, "jump");
+        check("F1 the area stays while someone still watches", pool.inUse() === 1);
+        M.engine.endView(b.id, "jump");
+        check("F1 …and goes with the last viewer", pool.inUse() === 0);
+        pool.budget = 1;
+        M.engine.startView(a, [fk1], 0, { kind: "tablet" });
+        await sleep(2);
+        const loaded2 = !!dim.getBlock(far2);
+        M.engine.startView(b, [fk2], 0, { kind: "tablet" });
+        check("F2 no free area and the camera's chunk not loaded → no view (no signal)", loaded2 || !E().viewing.isViewing(b.id), { loaded2, viewing: E().viewing.isViewing(b.id) });
+        M.engine.endView(a.id, "jump");
+        M.engine.endView(b.id, "jump");
+    } finally {
+        pool.budget = budget0;
+        removeSims();
+        for (const k of [...E().cams.keys()]) if (k.includes("|400|") || k.includes("|480|")) E().unregister(k);
+        cmd("tickingarea remove e2e_far1");
+        cmd("tickingarea remove e2e_far2");
+    }
+});
+
+test("view exits: the monitor screen, /vcams:release, game-mode change, another dimension, death", async () => {
+    scriptedStart();
+    try {
+        const v = spawnSim("vcams_exits", 10, 12);
+        await sleep(5);
+        await placeOnFloor(v, CAM, 10, 14);
+        await placeOnFloor(v, MONITOR, 13, 14);
+        const monK = monKey(OW, 13, Y, 14);
+        const screen = () => states(dim.getBlock({ x: 13, y: Y, z: 14 }))?.["vcams:screen"];
+        const watch = async () => {
+            await drive(async () => M.engine.openMonitor(v, monK), [pressAt(0)]);
+            await sleep(3);
+            return E().viewing.isViewing(v.id);
+        };
+        check("V5 watching through a monitor turns its screen on", await watch() && screen() === true, screen());
+        cmd(`vcams:release ${v.name}`);
+        await waitFor(() => !E().viewing.isViewing(v.id), 20, 1);
+        check("V5 /vcams:release (console) ends the view; the screen goes off", !E().viewing.isViewing(v.id) && screen() === false && enabled(v, "Movement") === true, screen());
+        check("V6 watching again", await watch());
+        v.setGameMode(GameMode.Creative);
+        await waitFor(() => !E().viewing.isViewing(v.id), 20, 1);
+        check("V6 a game-mode change ends the view", !E().viewing.isViewing(v.id) && enabled(v, "Movement") === true);
+        v.setGameMode(GameMode.Survival);
+        await sleep(5); // the game-mode change event arrives a tick later: it must not end the next view
+        check("V7 watching again", await watch());
+        try {
+            v.teleport({ x: 0.5, y: 100, z: 0.5 }, { dimension: world.getDimension("minecraft:nether") });
+            await waitFor(() => !E().viewing.isViewing(v.id), 60, 2);
+            check("V7 going to another dimension ends the view", !E().viewing.isViewing(v.id));
+        } finally {
+            v.teleport({ x: 10.5, y: Y, z: 12.5 }, { dimension: dim });
+            await sleep(10);
+        }
+        check("V8 watching again", await watch());
+        v.kill();
+        await waitFor(() => !E().viewing.isViewing(v.id), 20, 1);
+        check("V8 death ends the view and gives the controls back", !E().viewing.isViewing(v.id) && v.getDynamicProperty(E().MARKER) === undefined);
+        try { v.respawn(); } catch (e) { info("respawn", String(e)); }
+        await sleep(10);
+        check("V8 after the respawn the player can move", enabled(v, "Movement") === true);
+    } finally {
+        scriptedEnd();
+        removeSims();
+        cleanEngineArea();
+        for (const k of [...E().cams.keys(), ...E().mons.keys()]) if (k.includes("|-60|14")) E().unregister(k);
+    }
+});
+
+test("marker: a player still carrying the view marker gets exactly that restored; other locks are left alone", async () => {
+    try {
+        const r = spawnSim("vcams_marker", 36, 2);
+        await sleep(5);
+        r.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, false);
+        r.inputPermissions.setPermissionCategory(InputPermissionCategory.Jump, false);
+        r.setDynamicProperty(E().MARKER, JSON.stringify({ locked: ["Movement"], area: null }));
+        E().restoreMarker(r);
+        check("our lock (Movement) is restored, the marker is gone", enabled(r, "Movement") === true && r.getDynamicProperty(E().MARKER) === undefined);
+        check("a lock we never set (Jump) is left alone", enabled(r, "Jump") === false);
+        r.inputPermissions.setPermissionCategory(InputPermissionCategory.Jump, true);
+    } finally {
+        removeSims();
+    }
+});
+
 async function runAll(filter) {
     results.length = 0;
     NOCHEATS = !!filter?.startsWith("#nocheats");
@@ -400,7 +661,13 @@ async function persistA() {
     currentTest = "persist (before restart)";
     await setupWorld();
     world.setDynamicProperty(PERSIST, JSON.stringify({ tick: system.currentTick }));
-    check("state saved", true);
+    M.engine._.unregister(camKey("minecraft:overworld", 6, Y, 14)); // from an earlier run of this world
+    const owner = spawnSim("vcams_persist", 6, 12);
+    await sleep(5);
+    dim.getBlock({ x: 6, y: Y, z: 14 }).setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": "north" }));
+    M.engine._.register(dim.getBlock({ x: 6, y: Y, z: 14 }), owner);
+    removeSims();
+    check("state saved", M.engine._.cams.has(camKey("minecraft:overworld", 6, Y, 14)));
     out({ done: true, phase: "A", passed: results.filter((r) => r.pass).length, failed: results.filter((r) => !r.pass).length });
 }
 async function persistB() {
@@ -409,6 +676,8 @@ async function persistB() {
     dim = world.getDimension("overworld");
     const saved = JSON.parse(String(world.getDynamicProperty(PERSIST) ?? "null"));
     check("phase A data present", saved);
+    const rec = M.engine._.cams.get(camKey("minecraft:overworld", 6, -60, 14));
+    check("the camera registry survived the restart (owner, number)", rec?.on === "vcams_persist" && rec?.n >= 1, rec);
     check("system.currentTick continued after the restart", saved && system.currentTick > saved.tick, { saved, now: system.currentTick });
     out({ done: true, phase: "B", passed: results.filter((r) => r.pass).length, failed: results.filter((r) => !r.pass).length });
 }
@@ -431,6 +700,24 @@ async function botHook(req) {
         case "setup": await setupWorld(); return { ok: true };
         case "player": return { perm: p.playerPermissionLevel, cmd: p.commandPermissionLevel, loc: p.location, admin: M.isAdmin(p) };
         case "wait": await sleep(req.ticks ?? 20); return { tick: system.currentTick };
+        case "cam": { // a registered floor camera for player p at req.loc (the bot can't easily place one itself)
+            const b = dim.getBlock(req.loc);
+            b.setPermutation(BlockPermutation.resolve(CAM, { "minecraft:block_face": "up", "minecraft:cardinal_direction": req.dir ?? "north" }));
+            M.engine._.unregister(camKey(dim.id, req.loc.x, req.loc.y, req.loc.z));
+            M.engine._.register(dim.getBlock(req.loc), p);
+            return { key: camKey(dim.id, req.loc.x, req.loc.y, req.loc.z), rec: M.engine._.cams.get(camKey(dim.id, req.loc.x, req.loc.y, req.loc.z)) };
+        }
+        case "give": p.getComponent("minecraft:inventory").container.addItem(new ItemStack(req.item, req.count ?? 1)); return { ok: true };
+        case "hurt": p.applyDamage(req.amount ?? 1); return { ok: true }; // script damage: works with cheats off
+        case "tp": p.teleport(req.loc, req.rot ? { rotation: req.rot } : undefined); return { ok: true };
+        case "mon": { // a registered monitor for player p at req.loc
+            dim.getBlock(req.loc).setPermutation(BlockPermutation.resolve(MONITOR, { "minecraft:cardinal_direction": "north" }));
+            M.engine._.unregister(monKey(dim.id, req.loc.x, req.loc.y, req.loc.z));
+            M.engine._.register(dim.getBlock(req.loc), p);
+            return { key: monKey(dim.id, req.loc.x, req.loc.y, req.loc.z) };
+        }
+        case "viewing": return { viewing: M.engine._.viewing.isViewing(p.id), session: M.engine._.viewing.session(p.id) ?? null };
+        case "cleanup": for (const k of [...M.engine._.cams.keys(), ...M.engine._.mons.keys()]) if (k.includes("|-60|20")) M.engine._.unregister(k); cmd("fill 0 -60 20 20 -60 20 air"); return { ok: true };
         default: return { error: `unknown op ${req.op}` };
     }
 }

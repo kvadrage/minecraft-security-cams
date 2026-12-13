@@ -14,6 +14,7 @@
   },
   "files": [
     "src/behavior_pack/scripts/cams.js",
+    "src/behavior_pack/scripts/cams_engine.js",
     "src/behavior_pack/scripts/commands.js",
     "src/behavior_pack/scripts/forms.js",
     "src/behavior_pack/scripts/main.js",

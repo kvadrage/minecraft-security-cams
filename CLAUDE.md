@@ -62,8 +62,13 @@ Nothing released. The pack icon is a placeholder (pixel-art camera).
 ```
 src/behavior_pack/
   manifest.json            ← v0.1.0; metadata (authors, license, url) — store pages read it
-  scripts/main.js          ← events, persistence, isAdmin, wiring; fail-closed init on worldLoad
-  scripts/commands.js      ← /vcams:… custom commands (GameDirectors, cheatsRequired:false, own isAdmin guard)
+  scripts/main.js          ← isAdmin, status, command handlers, wiring; fail-closed init on worldLoad → engine.init()
+  scripts/cams.js          ← pure: keys/records of cameras and monitors, numbers, owner matching, lists, view poses
+  scripts/view.js          ← pure: the view sessions as ordered effects, the ticking-area pool, joystick hysteresis
+  scripts/cams_engine.js   ← engine layer: registry, monitor/tablet/list forms, effects executor, input, safety exits,
+                             polls (docs/v0.1-SPEC.md §4)
+  scripts/commands.js      ← /vcams:status, /vcams:list, /vcams:release <player> (GameDirectors, cheatsRequired:false,
+                             own isAdmin guard)
   scripts/forms.js         ← server-ui layer: title+body+buttons, UserBusy retry, swappable classes for tests
   scripts/text.js          ← pure: RawMessage helpers, lines() "§r\n", pixel-font glyphs, durations with U+00A0
   blocks/v_cam.json        ← vcams:v_cam: traits placement_position (minecraft:block_face) + placement_direction
@@ -72,7 +77,8 @@ src/behavior_pack/
   blocks/v_monitor.json    ← vcams:v_monitor: cardinal_direction (+180°), state vcams:screen (false/true → off/on
                              texture), placement_filter: tops only
   items/v_cam.json, v_monitor.json  ← the blocks' items (same id, block_placer.replace_block_item: 2D icon + name)
-  items/v_tablet.json      ← vcams:v_tablet (plain item, stack 1)
+  items/v_tablet.json      ← vcams:v_tablet (plain item, stack 1, touch interact button vcams.action.watch)
+  recipes/v_cam.json, v_monitor.json, v_tablet.json  ← the approved recipes (pinned by tests/unit/recipes.test.mjs)
 src/resource_pack/
   manifest.json, texts/{languages.json, en_US, en_GB (= en_US), ru_RU}.lang (names: V-Cam / V-Monitor / V-Tablet keys)
   models/blocks/v_cam.geo.json (geometry.vcams.v_cam_wall|_floor|_ceiling), v_monitor.geo.json  ← generated
@@ -97,7 +103,27 @@ QUESTIONS.md               ← the in-game checklist (only what needs a screen) 
 ```
 
 ## Architecture
-(Fill in as it is built — keep in sync with every code change.) Patterns that worked (§4): logic in pure modules
+- **Registry**: one world dynamic property per camera (`vcams:cam|<dim>|x|y|z` → `{"v":1,o,on,n,f,d}`: owner id + name,
+  number, placement states for far poses) and per monitor (`vcams:mon|…` → `{v,o,on}`). Registered on
+  `playerPlaceBlock`; unregistered on `playerBreakBlock`, `blockExplode`, and by a poll (every 40 ticks, a loaded
+  block of the wrong type on two polls ≥ 3 ticks apart; unloaded = unknown). Pistons can't move the blocks
+  (`minecraft:movable` immovable). Blocks placed by commands/structures stay unregistered (v0.1 limitation).
+- **Lists** (`visibleCameras`): tablet = own cameras (operators: all, `isAdmin`), monitor = its owner's cameras to
+  anyone, `/vcams:list` = all; same dimension only (others counted). Owners are matched by id, then by name (S2).
+  Forms: title + body + buttons with the `textures/items/vcams/v_cam` icon; rights/existence re-checked after the
+  answer.
+- **View** (`view.js` + executor): enter = marker → [area] → fade → `setCamera("minecraft:free")` → lock
+  Movement/Jump/Sneak (only those enabled; remembered) → `hideAllExcept([TouchControls])` → actionbar (refreshed
+  every 40 ticks) → monitor screen on. Switch (sneak, joystick ±) = new area before the camera, old after. Exit =
+  clear → unlock what we locked → HUD reset → monitor screen off → area removed → marker deleted. Exits: jump,
+  damage, death (+ clear again on respawn), respawn, dimension/game-mode change, camera/monitor gone, `/vcams:release`,
+  leave (area/screen only). Interactions, breaking and item use are cancelled for viewers. A far camera (> 32
+  blocks or chunk not loaded) gets a ticking area `vcams_v1…4` (refcounted per camera; budget 4; leftovers removed at
+  load); no free area and the chunk not loaded → «нет сигнала».
+- **Marker**: player property `vcams:view` = what we changed; on load, `/reload` and every spawn a player still
+  carrying it gets exactly that restored (never a blind unlock: other add-ons' locks stay).
+
+Patterns that worked (§4): logic in pure modules
 with no Minecraft imports + unit tests; before-events and command callbacks are read-only → writes, `form.show`,
 `addItem` via `system.run`; markers + safety nets for engine-driven actions (test each path separately); spread
 per-object polling (hash of coordinates mod N), every tick only while a player watches; one versioned JSON world

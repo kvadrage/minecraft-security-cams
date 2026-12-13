@@ -1,19 +1,35 @@
 # V-Cams
 
-A Minecraft Bedrock Edition add-on. (One paragraph: what it adds and why it is fun.)
+Security cameras for Minecraft Bedrock Edition: put up a **V-Cam** on a wall, a floor or a ceiling, then look
+through it from a **V-Monitor** or from anywhere with a **V-Tablet**. See who is at your door, watch the farm from the
+mine, keep an eye on the base while you are far away — even hundreds of blocks away.
 
 > **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
 > Free add-on. Contact: kvadrage@gmail.com · [Issues](https://github.com/kvadrage/minecraft-security-cams/issues)
 
 ## ⚠️ Read this first
 
-- (What it changes in a world, what could surprise a player, what is never touched.)
+- Looking through a camera switches **your own view**: your character stays where it is, can't move, and other
+  players see it standing there. Jump to come back. Taking damage ends the view at once.
+- A camera far away is kept loaded (a *ticking area*) only while someone watches it, so mobs and redstone there keep
+  running during that time. At most 4 far cameras can be watched at once (a world has 10 ticking areas in total).
+- The add-on never changes blocks you didn't place, and leaves nothing behind when removed: the view and the
+  controls come back by themselves the next time you join.
 - **Achievements are switched off for good in any world that has this add-on** (true for every add-on that isn't
   from the Marketplace). Try it in a new world or a copy.
 
 ## Features
 
-- (…)
+- **V-Cam** (crafting table: iron ×3, glass pane, redstone dust) — place it on a wall (it looks away from the wall),
+  on the floor or under a ceiling (it looks toward you). Each of your cameras gets a number: «Camera 1», «Camera 2»…
+- **V-Tablet** (copper ×7, glass pane, redstone dust) — use it anywhere (touch: the **Watch** button) to pick one of
+  **your** cameras. Operators see every camera.
+- **V-Monitor** (iron ×5, glass pane, redstone dust) — stands on a desk or a floor; anyone who taps it gets the
+  cameras of the monitor's owner. Its screen lights up while someone watches through it.
+- **In the view:** jump — leave; sneak or the joystick right — next camera; joystick left — previous one.
+- Operators: `/vcams:status`, `/vcams:list` (every camera), `/vcams:release <player>` (end someone's view). They work
+  without cheats.
+- English and Russian.
 
 ## Install
 
