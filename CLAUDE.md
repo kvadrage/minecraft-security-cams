@@ -345,9 +345,13 @@ players Members.
   World → *Edit world* → Behavior packs → Available → Activate (the RP comes along) → Resource packs: *Shared packs* on →
   the back arrow → *Save changes* (uploads the packs). Then on the Realm: version 0.1.1, both cameras with the given name,
   the monitor, the items in the inventory and a far camera (1 of 4 → 0) all work, also after the Realm closed and
-  restarted the world (it saves and stops ~2 min after the last player leaves). Before that the hub showed «Active packs
-  (0)» (2 right after the upload of 2026-12-19) and Edit world no active packs, while the Realm's own save of that world
-  listed both V-Cams packs → don't join such a world, activate the packs first; the cause is unknown.
+  restarted the world (it saves and stops ~2 min after the last player leaves). The old version goes by itself.
+- **«Active packs (0)» on a Realm doesn't mean that its world has no packs** (2026-12-21/22): the hub and *Edit world*
+  leave out a version older than the one installed on the device. «V-Cams beta» showed 0 once the emulator had 0.1.1,
+  while the Realm's save and a downloaded copy still had 0.1.0 (the Prank Chest session saw the same with its 0.5.1, which
+  worked there). What a world really has: Saves → the save's details. From that session, the same night: *Restore*
+  switches *Shared packs* off; saving soon after leaving the world can answer «There was a problem…» → OK, back, *Save
+  changes* again; a world uploaded with both versions active got the old RP (keys instead of the new texts).
 - `adb shell input text` can drop a letter in the game's chat (`/vcams:statu`), and the game answers any unknown command
   with «Cheats aren't enabled in this world.» → screenshot the chat line before Enter (a false bug report, 2026-12-19).
 - Bot input flags (`*_raw` in `player_auth_input`) do NOT trigger `playerButtonInput` on BDS 1.26.66.1 (bedrock-protocol
