@@ -61,8 +61,8 @@ Requires Bedrock **1.21.100** or newer. No experiments, no cheats.
   (if Minecraft isn't listed, tap *More*). Tapping the file alone only shows a preview. Email doesn't work: Gmail
   refuses `.mcaddon` attachments — send the release link instead.
 - Then *World settings → Behavior packs → V-Cams → Activate* (its resource pack comes with it). If the import says
-  *duplicate pack*, that version is already installed — just activate it. A newer version replaces the old one;
-  the same version number is never replaced.
+  *duplicate pack*, that version is already installed — just activate it. A newer version is installed next to the
+  old one, see *Update from an older version* below.
 - **Xbox, PlayStation, Switch:** consoles can't import add-ons, but they can join a world hosted on a PC, phone or
   tablet that has V-Cams (the host's game sends its resource pack; both devices need the same game version).
 - **Realms and dedicated servers:** apply the packs to the world on Windows/Android/iOS before uploading it to a
@@ -70,6 +70,20 @@ Requires Bedrock **1.21.100** or newer. No experiments, no cheats.
   `behavior_packs`) and list them in the world's `world_behavior_packs.json` / `world_resource_packs.json`.
 - **Removing it:** deactivate V-Cams in the world's settings. Cameras and monitors stay as unknown blocks; a view in
   progress and its controls come back to normal at the next join (see «Read this first» about ticking areas).
+
+### Update from an older version
+
+Minecraft keeps the old version when you import a new one, and a world stays on the version it has. So:
+
+1. Open the new `.mcaddon` with Minecraft, as above.
+2. The world's settings (the pencil) → *Behavior packs* → *Available*: activate the new V-Cams. If the game asks
+   *Update world?*, choose **Add the pack anyway**. v0.1.0 has a dark blue icon, v0.1.1 a dark green one.
+3. *Active*: remove the old V-Cams. The game warns about lost data; choose **Just continue**. Your cameras, their
+   names and the settings stay.
+4. Open the world; an operator can check the version with `/vcams:status`.
+
+Do it in this order and don't open the world in between: without V-Cams the items from it disappear from inventories
+and chests, and two versions switched on at once get in each other's way.
 
 ## Development
 

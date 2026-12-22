@@ -8,7 +8,7 @@ import { tr, lines, durationRaw, durationText, NS } from "./text.js";
 import { createEngine } from "./cams_engine.js";
 import { createBook } from "./book.js";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
 const LOG = "[VCams]";
 let ready = false;
 let loadedAt = 0;

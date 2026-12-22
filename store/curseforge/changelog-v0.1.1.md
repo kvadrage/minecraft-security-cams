@@ -1,0 +1,1 @@
+- New pack icon: the same camera on a dark green background. Nothing else has changed since v0.1.0.
