@@ -38,9 +38,9 @@ Owner decisions:
   your camera with the book; names ≤ 20 characters (the bottom line may shorten them, by a phone measurement);
   `/vcams:cameras` replaces `/vcams:list`, plus `/vcams:book`, no `/vcams:settings`; settings 1–4 apply to everyone
   including operators, 5 and 6 don't apply to operators.
-- 2026-12-21: the owner asked for a new pack icon: a dark green background, then «А менее детализированное можно?» —
-  few details. Six simple variants (`docs/icon/options.png`, `tools/make-icon.py`); the choice is pending. It goes into
-  the next version: `src/` must not change under v0.1.0.
+- 2026-12-21 (DESIGN.md decision 16): the pack icon stays the same picture, on a dark green background («Вот такой, но в
+  темно-зеленым фоном», after six new variants). Ready in `docs/icon/pack_icon.png`; it goes into the next version
+  (`tools/make-icon.py --pack` with the version bump): `src/` must not change under v0.1.0.
 
 ## Owner and conventions (from Prank Chest — keep them)
 - **Messages to the owner are in Russian** — every message, including short progress notes during long runs.
@@ -73,7 +73,8 @@ camera names (decisions 12–15). **Published 2026-12-13 as the pre-release `v0.
 retail game). The owner's beta test: the iPad hosts the world, the owner's PS5 joins; tester Gleb
 (`docs/BETA-TEST-ru.md`). `src/` must not change under v0.1.0 any more: a fix is v0.1.1 (the build refuses
 otherwise). After the beta passes: release `v0.1.0` (Latest) with the very file the tester checked, then merge to
-`main` (`--no-ff --signoff`). The pack icon is a placeholder (pixel-art camera).
+`main` (`--no-ff --signoff`). The packs still have the old navy pack icon
+(decision 16: dark green from the next version on).
 
 ## Tech stack
 - `@minecraft/server` **2.1.0** + `@minecraft/server-ui` **2.0.0** (stable), `min_engine_version` 1.21.100.
@@ -124,8 +125,8 @@ src/resource_pack/
   textures/blocks/vcams/*, textures/items/vcams/*, terrain_texture.json, item_texture.json, blocks.json (sounds)
                            ← generated textures; the add-on's own textures only under a namespaced folder
 tools/make-assets.py       ← regenerates the models, block textures and item icons incl. the V-Book (pure Python, box UV)
-tools/make-icon.py         ← draws the pack icon variants into docs/icon/; `--pack <name>` writes both pack_icon.png files
-                             (only together with a version bump; pure Python)
+tools/make-icon.py         ← draws the pack icon (decision 16) into docs/icon/pack_icon.png; `--pack` writes both
+                             packs' pack_icon.png (only together with a version bump; pure Python)
 tests/unit/                ← node:test (npm test): cams.js, view.js (the view state machine, the area pool, the far-view
                              limit and the settings that change it), settings, names, the V-Book's pages (every
                              settings combination × languages), lang files + item names, text helpers, recipes, RP assets
@@ -140,7 +141,7 @@ tools/client-emu/          ← the retail game in the Android emulator (shared A
 spikes/stage0/             ← throwaway stage-0 spike (README): spike.js (camera view / input / HUD probes), run.sh +
                              spike_bots*.mjs (BDS + bots, cheats off), scene.sh (the same in the emulator scene)
 store/curseforge/          ← store page kit (description EN then RU, summary, changelog, upload checklist)
-docs/icon/                 ← the pack icon variants of 2026-12-21 (options.png = all six), waiting for the owner's choice
+docs/icon/pack_icon.png    ← the approved pack icon, not in the packs yet (next version)
 docs/                      ← v0.1-SPEC.md (the authoritative implementation spec: data, modules, exit-path table, tests,
                              reviews), DESIGN.md (stage 0 + options + the owner's decisions, Russian), stage0/ (reviewed
                              emulator frames), release notes vX.Y.Z-RN.md, the beta tester checklist (Russian)

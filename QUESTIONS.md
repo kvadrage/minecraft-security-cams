@@ -90,8 +90,8 @@ V9. **A console joining a world hosted on a phone/tablet** (the owner's PS5 → 
 - (2026-12-12) The book's design К1–К5 «Да, всё так» (decision 15): the V-Book for every player at the first join,
   renaming from the book, names ≤ 20, `/vcams:cameras` + `/vcams:book`, settings 1–4 for everyone and 5–6 not for
   operators.
+- (2026-12-21) The pack icon: the same picture on a dark green background (decision 16), from the next version on.
 
 ## Open questions
 
-- The pack icon is a placeholder (pixel-art camera) — the owner may want another one.
 - Cameras/monitors placed by commands or structures aren't registered (v0.1). A `/vcams:claim` in v0.2?
