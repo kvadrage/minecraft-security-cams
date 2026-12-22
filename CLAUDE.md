@@ -38,6 +38,8 @@ Owner decisions:
   your camera with the book; names ≤ 20 characters (the bottom line may shorten them, by a phone measurement);
   `/vcams:cameras` replaces `/vcams:list`, plus `/vcams:book`, no `/vcams:settings`; settings 1–4 apply to everyone
   including operators, 5 and 6 don't apply to operators.
+- 2026-12-21 (DESIGN.md decision 16): the pack icon stays the same picture, on a dark green background («Вот такой, но в
+  темно-зеленым фоном», after six new variants); released at once as v0.1.1 («Сейчас»), not after the beta test.
 
 ## Owner and conventions (from Prank Chest — keep them)
 - **Messages to the owner are in Russian** — every message, including short progress notes during long runs.
@@ -56,26 +58,31 @@ Owner decisions:
   Downloads from official sources only; ask before new large downloads (> ~1 GB) or system-level installs.
 - Translations: check every name against the vanilla lang for collisions (Prank Chest: «сундук-ловушка» is the
   vanilla Trapped Chest — it caused a false "doesn't work" playtest). Russian UI names for instructions: «Наборы
-  параметров» (behavior packs), «Наборы ресурсов», «Настройки мира», «Активировать»; a duplicate import says
+  параметров» (behavior packs), «Наборы ресурсов», their tabs «Активные» / «Доступные»
+  with «Удалить» / «Включить» (1.26.71.1; not «Активировать»), «Игра по сети»; a duplicate import says
   «Обнаружен дубликат набора» (= already installed, not a failure).
 - Sharing a build: Gmail refuses `.mcaddon` attachments — send the GitHub release link. iOS import: Safari download →
   Files → Share → Minecraft (tapping the file only previews it).
 - Other agents (Codex …): `AGENTS.md` + `docs/agents/PROTOCOL.md`.
 
 ## Current version
-**v0.1.0** — on `feat/v0.1`: blocks, items, recipes, the camera engine, the V-Book with the operators' settings and
-camera names (decisions 12–15). **Published 2026-12-13 as the pre-release `v0.1.0-beta`**
-(https://github.com/kvadrage/minecraft-security-cams/releases/tag/v0.1.0-beta; tag on ecf4b2e, `src/` last changed in
-2904f74; the asset `VCams-v0.1.0.mcaddon` is 73,174 bytes, sha256 acdb6752…, a copy of the very file checked on the
-retail game). The owner's beta test: the iPad hosts the world, the owner's PS5 joins; tester Gleb
-(`docs/BETA-TEST-ru.md`). `src/` must not change under v0.1.0 any more: a fix is v0.1.1 (the build refuses
-otherwise). After the beta passes: release `v0.1.0` (Latest) with the very file the tester checked, then merge to
-`main` (`--no-ff --signoff`). The pack icon is a placeholder (pixel-art camera).
+**v0.1.1** — on `feat/v0.1`: v0.1.0 with the dark green pack icon (decision 16) and nothing else (`src/` differs from
+the tag `v0.1.0-beta` only in the two icons and the version numbers). v0.1 = blocks, items, recipes, the camera engine,
+the V-Book with the operators' settings and camera names (decisions 12–15).
+**Published 2026-12-21 as the pre-release `v0.1.1-beta`**
+(https://github.com/kvadrage/minecraft-security-cams/releases/tag/v0.1.1-beta; the asset `VCams-v0.1.1.mcaddon` is
+74,187 bytes, sha256 6e809b1c…, the very file checked on the retail game 1.26.71.1).
+The owner's beta test: on the owner's Realm (a creative world with V-Cams, cheats off) or in a world hosted on the
+iPad, the PS5 joins; tester Gleb (`docs/BETA-TEST-ru.md`). `src/` must not change under v0.1.1 any more: a fix is
+v0.1.2 (the build refuses otherwise). After the beta passes: release `v0.1.1` (Latest) with the very file the tester
+checked, then merge to `main` (`--no-ff --signoff`).
+Before it: the pre-release `v0.1.0-beta` (2026-12-13, tag on ecf4b2e, 73,174 bytes, sha256 acdb6752…).
 
 ## Tech stack
 - `@minecraft/server` **2.1.0** + `@minecraft/server-ui` **2.0.0** (stable), `min_engine_version` 1.21.100.
   The owner's devices (2026-12): Windows 1.26.13 (supports stable server ≤ 2.6.0, server-ui ≤ 2.0.0), iPad 1.26.66
-  (server 2.11.0, server-ui 2.3.0), retail Android 1.26.70.3 in the emulator — so no DDUI, no `getPackSettings`
+  (server 2.11.0, server-ui 2.3.0; 1.26.71 since 2026-12-19), retail Android in the emulator 1.26.70.3 (1.26.71.1 since
+  2026-12-21) — so no DDUI, no `getPackSettings`
   (2.8.0), no form images yet. 2.x vs 1.x: no `beforeEvents.itemUseOn`, `worldInitialize` → `afterEvents.worldLoad`,
   `isValid` is a property, `GameMode.Creative`, the module runs in *early execution* (world reads throw until loaded).
 - Behavior pack + resource pack. BP uuid 71fc67d6-0819-4f49-897c-7c2a80f7ac1c — never change it (world data is tied to it).
@@ -85,7 +92,7 @@ otherwise). After the beta passes: release `v0.1.0` (Latest) with the very file 
 ## File structure
 ```
 src/behavior_pack/
-  manifest.json            ← v0.1.0; metadata (authors, license, url) — store pages read it
+  manifest.json            ← v0.1.1; metadata (authors, license, url) — store pages read it
   scripts/main.js          ← isAdmin, status, command handlers, wiring; fail-closed init on worldLoad → engine.init()
   scripts/cams.js          ← pure: keys/records of cameras and monitors, numbers, owner matching, lists, view poses, the
                              front cell, see-through blocks («faces a block»), interactive blocks (the tablet's tap rule)
@@ -121,6 +128,8 @@ src/resource_pack/
   textures/blocks/vcams/*, textures/items/vcams/*, terrain_texture.json, item_texture.json, blocks.json (sounds)
                            ← generated textures; the add-on's own textures only under a namespaced folder
 tools/make-assets.py       ← regenerates the models, block textures and item icons incl. the V-Book (pure Python, box UV)
+tools/make-icon.py         ← draws the pack icon (decision 16) into docs/icon/pack_icon.png; `--pack` writes both
+                             packs' pack_icon.png (only together with a version bump; pure Python)
 tests/unit/                ← node:test (npm test): cams.js, view.js (the view state machine, the area pool, the far-view
                              limit and the settings that change it), settings, names, the V-Book's pages (every
                              settings combination × languages), lang files + item names, text helpers, recipes, RP assets
@@ -135,6 +144,7 @@ tools/client-emu/          ← the retail game in the Android emulator (shared A
 spikes/stage0/             ← throwaway stage-0 spike (README): spike.js (camera view / input / HUD probes), run.sh +
                              spike_bots*.mjs (BDS + bots, cheats off), scene.sh (the same in the emulator scene)
 store/curseforge/          ← store page kit (description EN then RU, summary, changelog, upload checklist)
+docs/icon/pack_icon.png    ← the approved pack icon (= src/*/pack_icon.png since v0.1.1)
 docs/                      ← v0.1-SPEC.md (the authoritative implementation spec: data, modules, exit-path table, tests,
                              reviews), DESIGN.md (stage 0 + options + the owner's decisions, Russian), stage0/ (reviewed
                              emulator frames), release notes vX.Y.Z-RN.md, the beta tester checklist (Russian)
@@ -195,9 +205,13 @@ ticking area, unreadable settings, exceptions, form and give errors); `ctx.info`
 - Custom command parser: a `String` parameter can't take `30` (a number) or `1:30` (split at `:`) → Float + unit enum;
   parameters can't change on `/reload` → restart. `/reload` can't load a newly added script file → restart.
 - `form.show()` resolves `canceled` / `UserBusy` while the chat is open (always right after a slash command on touch).
-- **Minecraft replaces an imported pack only if its version is HIGHER**, and **a client keeps a server's (or an
-  imported) resource pack by uuid + version** — a changed lang under the same version shows the OLD texts. Bump the
-  version for every build that leaves this Mac.
+- **A client keeps a server's (or an imported) resource pack by uuid + version** — a changed lang under the same version
+  shows the OLD texts, and the same version can't be imported again («Обнаружен дубликат набора»). Bump the version for
+  every build that leaves this Mac.
+- **An import does NOT replace the installed version** (retail 1.26.70.3 / 1.26.71.1, Prank Chest 2026-12-18…21): both
+  stay installed, a world keeps the version it names, and both can be active at once → the update steps in the README.
+  V-Cams 0.1.0 → 0.1.1 on retail 1.26.71.1 (2026-12-21): the new BP is the last one under Available; removing the old BP
+  leaves its RP active ABOVE the new one → remove it by hand; the camera, the items and the inventory survive.
 - **Item/block names:** BDS prints the `display_name` value as is in vanilla command feedback (`/give` receipt) →
   the lang key IS the English name (`Security Camera=Security Camera`; ru_RU translates it). No spaces or `=` in a key.
 - **Pixel font (retail 1.26.70.3):** ASCII, Latin-1 (incl. U+00A0, «», ·), Cyrillic, "—", "…", "×", "≤", "∙", "■",
@@ -321,14 +335,22 @@ players Members.
 - Bot flake (2026-12-13, BDS 1.26.66.1): two `--bots` runs in a row lost BOTH bots' connections at once (within 23 ms,
   no reason in the server log) while the guest waited for the V6 monitor list; the third run passed 33/33, as did
   1.26.13.1. The bots now record their client `error`/`kick`/`close` in the V6 check's detail. Not an add-on issue.
+- **Two V-Cams versions active in one world: BOTH scripts run** (BDS 1.26.71.1, 2026-12-21, 0.1.0 + 0.1.1: both print
+  «loaded»; the lower one fails only to register `vcams:cam_rules`; items come from the higher pack). There is no guard
+  against it yet (Prank Chest 0.5.2 has one: `versions.js`) → activate the new one, then remove the old one, then open.
+- **A Realm runs V-Cams** (v0.1.0, retail 1.26.70.3, 2026-12-19, the Realm's owner = Operator, cheats off): Realm Hub →
+  World → the active slot's ⋮ → *Replace World* uploads a local world with its packs; the V-Book, `/vcams:status`,
+  `/vcams:exit`, cameras, tablet, monitor, renaming and a far camera (ticking area 1 of 4, 0 after the exit) work there.
+- `adb shell input text` can drop a letter in the game's chat (`/vcams:statu`), and the game answers any unknown command
+  with «Cheats aren't enabled in this world.» → screenshot the chat line before Enter (a false bug report, 2026-12-19).
 - Bot input flags (`*_raw` in `player_auth_input`) do NOT trigger `playerButtonInput` on BDS 1.26.66.1 (bedrock-protocol
   3.61.0) — test button input on the real client. bedrock-protocol's `update_client_input_locks` flag names are stale;
   the bits are `1 << InputPermissionCategory` (Movement 4, Sneak 32, Jump 64).
 
 ## Testing
 - `npm test` (unit), `npm run typecheck` (tsc against the pinned typings), `tools/build-mcaddon.sh`.
-- `tests/e2e/run.sh` — full suite on BDS 1.26.13.1 (+ restart persistence); `BDS_VERSION=1.26.66.1 tests/e2e/run.sh`
-  for the iPad's build; `BDS_VERSION=1.21.100.7 tests/e2e/run.sh --smoke` (minimum version); `--nocheats` (the tests
+- `tests/e2e/run.sh` — full suite on BDS 1.26.13.1 (+ restart persistence); `BDS_VERSION=1.26.71.1 tests/e2e/run.sh`
+  for the iPad's build (also 1.26.66.1 and 1.26.70.3; about 3 minutes each); `BDS_VERSION=1.21.100.7 tests/e2e/run.sh --smoke` (minimum version); `--nocheats` (the tests
   tagged `{ nocheats: true }` on a cheats-off server); `--bots` (real clients, cheats off). `tests/e2e/run-filter.sh
   "name,…"` hot-reloads a running server (not for new files or changed command parameters).
 - Shared resources on this Mac (also used by Prank Chest): take the E2E lock `/tmp/bedrock-locks/vcams-e2e` before

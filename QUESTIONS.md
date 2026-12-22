@@ -1,10 +1,10 @@
-# QUESTIONS — status for v0.1.0
+# QUESTIONS — status for v0.1.1
 
 ## In-game checklist (only what needs a screen)
 
-### v0.1.0 (before it is released — the owner on the iPad / Windows, then the beta tester)
+### v0.1.1 = v0.1.0 with a new pack icon (before it is released — the owner on the iPad / Windows, then the beta tester)
 
-Import `VCams-v0.1.0.mcaddon`, open a world where you are the host, cheats **off**.
+Import `VCams-v0.1.1.mcaddon`, open a world where you are the host, cheats **off**.
 
 **Already proven without a person** (don't re-check by hand):
 - unit tests: records, lists, view poses of all 12 placements, the view state machine and its effect order (incl. the
@@ -90,8 +90,10 @@ V9. **A console joining a world hosted on a phone/tablet** (the owner's PS5 → 
 - (2026-12-12) The book's design К1–К5 «Да, всё так» (decision 15): the V-Book for every player at the first join,
   renaming from the book, names ≤ 20, `/vcams:cameras` + `/vcams:book`, settings 1–4 for everyone and 5–6 not for
   operators.
+- (2026-12-21) The pack icon: the same picture on a dark green background (decision 16), from the next version on.
 
 ## Open questions
 
-- The pack icon is a placeholder (pixel-art camera) — the owner may want another one.
+- Two V-Cams versions switched on in one world both run (BDS 1.26.71.1, 2026-12-21): port Prank Chest 0.5.2's guard
+  (only the newest works, a window tells the operator what to remove) before the first real code update?
 - Cameras/monitors placed by commands or structures aren't registered (v0.1). A `/vcams:claim` in v0.2?
