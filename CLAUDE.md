@@ -58,7 +58,8 @@ Owner decisions:
   Downloads from official sources only; ask before new large downloads (> ~1 GB) or system-level installs.
 - Translations: check every name against the vanilla lang for collisions (Prank Chest: «сундук-ловушка» is the
   vanilla Trapped Chest — it caused a false "doesn't work" playtest). Russian UI names for instructions: «Наборы
-  параметров» (behavior packs), «Наборы ресурсов», «Настройки мира», «Активировать»; a duplicate import says
+  параметров» (behavior packs), «Наборы ресурсов», their tabs «Активные» / «Доступные»
+  with «Удалить» / «Включить» (1.26.71.1; not «Активировать»), «Игра по сети»; a duplicate import says
   «Обнаружен дубликат набора» (= already installed, not a failure).
 - Sharing a build: Gmail refuses `.mcaddon` attachments — send the GitHub release link. iOS import: Safari download →
   Files → Share → Minecraft (tapping the file only previews it).
@@ -68,7 +69,9 @@ Owner decisions:
 **v0.1.1** — on `feat/v0.1`: v0.1.0 with the dark green pack icon (decision 16) and nothing else (`src/` differs from
 the tag `v0.1.0-beta` only in the two icons and the version numbers). v0.1 = blocks, items, recipes, the camera engine,
 the V-Book with the operators' settings and camera names (decisions 12–15).
-Not published yet (2026-12-21: every server layer passed; the look in the retail game is left).
+**Published 2026-12-21 as the pre-release `v0.1.1-beta`**
+(https://github.com/kvadrage/minecraft-security-cams/releases/tag/v0.1.1-beta; the asset `VCams-v0.1.1.mcaddon` is
+74,187 bytes, sha256 6e809b1c…, the very file checked on the retail game 1.26.71.1).
 The owner's beta test: on the owner's Realm (a creative world with V-Cams, cheats off) or in a world hosted on the
 iPad, the PS5 joins; tester Gleb (`docs/BETA-TEST-ru.md`). `src/` must not change under v0.1.1 any more: a fix is
 v0.1.2 (the build refuses otherwise). After the beta passes: release `v0.1.1` (Latest) with the very file the tester
@@ -207,6 +210,8 @@ ticking area, unreadable settings, exceptions, form and give errors); `ctx.info`
   every build that leaves this Mac.
 - **An import does NOT replace the installed version** (retail 1.26.70.3 / 1.26.71.1, Prank Chest 2026-12-18…21): both
   stay installed, a world keeps the version it names, and both can be active at once → the update steps in the README.
+  V-Cams 0.1.0 → 0.1.1 on retail 1.26.71.1 (2026-12-21): the new BP is the last one under Available; removing the old BP
+  leaves its RP active ABOVE the new one → remove it by hand; the camera, the items and the inventory survive.
 - **Item/block names:** BDS prints the `display_name` value as is in vanilla command feedback (`/give` receipt) →
   the lang key IS the English name (`Security Camera=Security Camera`; ru_RU translates it). No spaces or `=` in a key.
 - **Pixel font (retail 1.26.70.3):** ASCII, Latin-1 (incl. U+00A0, «», ·), Cyrillic, "—", "…", "×", "≤", "∙", "■",

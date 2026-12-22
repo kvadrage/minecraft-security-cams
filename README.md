@@ -76,11 +76,13 @@ Requires Bedrock **1.21.100** or newer. No experiments, no cheats.
 Minecraft keeps the old version when you import a new one, and a world stays on the version it has. So:
 
 1. Open the new `.mcaddon` with Minecraft, as above.
-2. The world's settings (the pencil) → *Behavior packs* → *Available*: activate the new V-Cams. If the game asks
-   *Update world?*, choose **Add the pack anyway**. v0.1.0 has a dark blue icon, v0.1.1 a dark green one.
+2. The world's settings (the pencil) → *Behavior packs* → *Available*: activate the new V-Cams, it is at the end of the
+   list. If the game asks *Update world?*, choose **Add the pack anyway**. v0.1.0 has a dark blue icon, v0.1.1 a dark
+   green one.
 3. *Active*: remove the old V-Cams. The game warns about lost data; choose **Just continue**. Your cameras, their
    names and the settings stay.
-4. Open the world; an operator can check the version with `/vcams:status`.
+4. *Resource packs* → *Active*: remove the old *V-Cams Resources* too; it doesn't go by itself.
+5. Open the world; an operator can check the version with `/vcams:status`.
 
 Do it in this order and don't open the world in between: without V-Cams the items from it disappear from inventories
 and chests, and two versions switched on at once get in each other's way.
