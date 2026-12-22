@@ -72,10 +72,10 @@ the V-Book with the operators' settings and camera names (decisions 12–15).
 **Published 2026-12-21 as the pre-release `v0.1.1-beta`**
 (https://github.com/kvadrage/minecraft-security-cams/releases/tag/v0.1.1-beta; the asset `VCams-v0.1.1.mcaddon` is
 74,187 bytes, sha256 6e809b1c…, the very file checked on the retail game 1.26.71.1).
-The owner's beta test: on the owner's Realm (a creative world with V-Cams, cheats off) or in a world hosted on the
-iPad, the PS5 joins; tester Gleb (`docs/BETA-TEST-ru.md`). `src/` must not change under v0.1.1 any more: a fix is
-v0.1.2 (the build refuses otherwise). After the beta passes: release `v0.1.1` (Latest) with the very file the tester
-checked, then merge to `main` (`--no-ff --signoff`).
+The owner's beta test: on the owner's Realm (the creative world «V-Cams beta», cheats off, on v0.1.1 since 2026-12-22)
+or in a world hosted on the iPad, the PS5 joins; tester Gleb (`docs/BETA-TEST-ru.md`). `src/` must not change under
+v0.1.1 any more: a fix is v0.1.2 (the build refuses otherwise). After the beta passes: release `v0.1.1` (Latest) with
+the very file the tester checked, then merge to `main` (`--no-ff --signoff`).
 Before it: the pre-release `v0.1.0-beta` (2026-12-13, tag on ecf4b2e, 73,174 bytes, sha256 acdb6752…).
 
 ## Tech stack
@@ -341,6 +341,13 @@ players Members.
 - **A Realm runs V-Cams** (v0.1.0, retail 1.26.70.3, 2026-12-19, the Realm's owner = Operator, cheats off): Realm Hub →
   World → the active slot's ⋮ → *Replace World* uploads a local world with its packs; the V-Book, `/vcams:status`,
   `/vcams:exit`, cameras, tablet, monitor, renaming and a far camera (ticking area 1 of 4, 0 after the exit) work there.
+- **Packs on a Realm can be switched without replacing its world** (retail 1.26.71.1, 2026-12-22, v0.1.1): Realm Hub →
+  World → *Edit world* → Behavior packs → Available → Activate (the RP comes along) → Resource packs: *Shared packs* on →
+  the back arrow → *Save changes* (uploads the packs). Then on the Realm: version 0.1.1, both cameras with the given name,
+  the monitor, the items in the inventory and a far camera (1 of 4 → 0) all work, also after the Realm closed and
+  restarted the world (it saves and stops ~2 min after the last player leaves). Before that the hub showed «Active packs
+  (0)» (2 right after the upload of 2026-12-19) and Edit world no active packs, while the Realm's own save of that world
+  listed both V-Cams packs → don't join such a world, activate the packs first; the cause is unknown.
 - `adb shell input text` can drop a letter in the game's chat (`/vcams:statu`), and the game answers any unknown command
   with «Cheats aren't enabled in this world.» → screenshot the chat line before Enter (a false bug report, 2026-12-19).
 - Bot input flags (`*_raw` in `player_auth_input`) do NOT trigger `playerButtonInput` on BDS 1.26.66.1 (bedrock-protocol

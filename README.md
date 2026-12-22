@@ -66,8 +66,10 @@ Requires Bedrock **1.21.100** or newer. No experiments, no cheats.
 - **Xbox, PlayStation, Switch:** consoles can't import add-ons, but they can join a world hosted on a PC, phone or
   tablet that has V-Cams (the host's game sends its resource pack; both devices need the same game version).
 - **Realms and dedicated servers:** apply the packs to the world on Windows/Android/iOS before uploading it to a
-  Realm; on a Bedrock Dedicated Server put the two packs into `development_behavior_packs` / `resource_packs` (or
-  `behavior_packs`) and list them in the world's `world_behavior_packs.json` / `world_resource_packs.json`.
+  Realm, or switch them on in the Realm's own world: *Realm Hub → World → Edit world → Behavior packs*, then leave with
+  *Save changes*; on a Bedrock Dedicated Server put the two packs into `development_behavior_packs` /
+  `resource_packs` (or `behavior_packs`) and list them in the world's `world_behavior_packs.json` /
+  `world_resource_packs.json`.
 - **Removing it:** deactivate V-Cams in the world's settings. Cameras and monitors stay as unknown blocks; a view in
   progress and its controls come back to normal at the next join (see «Read this first» about ticking areas).
 
