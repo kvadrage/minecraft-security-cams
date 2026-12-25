@@ -2,7 +2,7 @@
 
 ## In-game checklist (only what needs a screen)
 
-### v0.1.1 = v0.1.0 with a new pack icon (before it is released — the owner on the iPad / Windows, then the beta tester)
+### v0.1.1 = v0.1.0 with a new pack icon (released 2026-12-24 before this check: the owner on the iPad / Windows and the beta tester still go through it)
 
 Import `VCams-v0.1.1.mcaddon`, open a world where you are the host, cheats **off**.
 
@@ -91,6 +91,8 @@ V9. **A console joining a world hosted on a phone/tablet** (the owner's PS5 → 
   renaming from the book, names ≤ 20, `/vcams:cameras` + `/vcams:book`, settings 1–4 for everyone and 5–6 not for
   operators.
 - (2026-12-21) The pack icon: the same picture on a dark green background (decision 16), from the next version on.
+- (2026-12-24) «Зарелизь на github»: the full release v0.1.1 (Latest), the very file of the beta, before the check on the
+  devices; `main` still waits for that check.
 
 ## Open questions
 
