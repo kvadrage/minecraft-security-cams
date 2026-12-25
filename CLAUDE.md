@@ -40,6 +40,8 @@ Owner decisions:
   including operators, 5 and 6 don't apply to operators.
 - 2026-12-21 (DESIGN.md decision 16): the pack icon stays the same picture, on a dark green background («Вот такой, но в
   темно-зеленым фоном», after six new variants); released at once as v0.1.1 («Сейчас»), not after the beta test.
+- 2026-12-24: «Зарелизь на github» — v0.1.1 becomes the full release `v0.1.1` (Latest), the very file of the beta, before
+  the check on the devices has been reported. `main` still waits for that check (the decision of 2026-12-12).
 
 ## Owner and conventions (from Prank Chest — keep them)
 - **Messages to the owner are in Russian** — every message, including short progress notes during long runs.
@@ -69,14 +71,15 @@ Owner decisions:
 **v0.1.1** — on `feat/v0.1`: v0.1.0 with the dark green pack icon (decision 16) and nothing else (`src/` differs from
 the tag `v0.1.0-beta` only in the two icons and the version numbers). v0.1 = blocks, items, recipes, the camera engine,
 the V-Book with the operators' settings and camera names (decisions 12–15).
-**Published 2026-12-21 as the pre-release `v0.1.1-beta`**
-(https://github.com/kvadrage/minecraft-security-cams/releases/tag/v0.1.1-beta; the asset `VCams-v0.1.1.mcaddon` is
-74,187 bytes, sha256 6e809b1c…, the very file checked on the retail game 1.26.71.1).
-The owner's beta test: on the owner's Realm (the creative world «V-Cams beta», cheats off, on v0.1.1 since 2026-12-22)
-or in a world hosted on the iPad, the PS5 joins; tester Gleb (`docs/BETA-TEST-ru.md`). `src/` must not change under
-v0.1.1 any more: a fix is v0.1.2 (the build refuses otherwise). After the beta passes: release `v0.1.1` (Latest) with
-the very file the tester checked, then merge to `main` (`--no-ff --signoff`).
-Before it: the pre-release `v0.1.0-beta` (2026-12-13, tag on ecf4b2e, 73,174 bytes, sha256 acdb6752…).
+**Released 2026-12-24 as `v0.1.1` (Latest)** (https://github.com/kvadrage/minecraft-security-cams/releases/tag/v0.1.1;
+the asset `VCams-v0.1.1.mcaddon` is 74,187 bytes, sha256 6e809b1c…, the very file of the pre-release `v0.1.1-beta` of
+2026-12-21, checked on the retail game 1.26.71.1). The link to hand out: `…/releases/latest`.
+The owner's check on the devices is still to come: on the owner's Realm (the creative world «V-Cams beta», cheats off, on
+v0.1.1 since 2026-12-22) or in a world hosted on the iPad, the PS5 joins; tester Gleb (`docs/BETA-TEST-ru.md`). `src/`
+must not change under v0.1.1 any more: a fix is v0.1.2 (the build refuses otherwise). After the check passes: merge to
+`main` (`--no-ff --signoff`), push it and make it the repo's default branch.
+Before it: the pre-releases `v0.1.1-beta` (tag on 476842f) and `v0.1.0-beta` (2026-12-13, tag on ecf4b2e, 73,174 bytes,
+sha256 acdb6752…).
 
 ## Tech stack
 - `@minecraft/server` **2.1.0** + `@minecraft/server-ui` **2.0.0** (stable), `min_engine_version` 1.21.100.
